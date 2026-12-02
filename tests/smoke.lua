@@ -206,4 +206,11 @@ assert_ok(g9.ui.flashing == false, "flash ends")
 assert_ok(vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat", "flash highlight restored")
 g9:close()
 
+-- runtimepath に同じプラグインが二重に入ってもお題セットが重複しない
+local cwd = vim.fn.getcwd()
+vim.opt.rtp:append(cwd)
+local deduped = require("nvim-typing.sets").load(cfg)
+vim.opt.rtp:remove(cwd)
+assert_ok(#deduped == 3, "sets deduplicated by id (got " .. #deduped .. ")")
+
 print("smoke test: ok")

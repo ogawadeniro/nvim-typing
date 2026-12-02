@@ -24,6 +24,7 @@ end
 
 function M.load(cfg)
   local sets = {}
+  local seen = {}
   local files = vim.api.nvim_get_runtime_file("lua/nvim-typing/sets/*.lua", true)
 
   for _, path in ipairs(files) do
@@ -34,8 +35,13 @@ function M.load(cfg)
         ok, set = pcall(chunk)
       end
       if ok and type(set) == "table" and set.id and type(set.prompts) == "table" and is_array(set.prompts) then
-        set.kind = set.kind or "latin"
-        sets[#sets + 1] = set
+        -- runtimepath に同じプラグインが二重に入っていても重複させない
+        -- （先に見つかった方、つまり rtp の優先順位が高い方を採用する）
+        if not seen[set.id] then
+          seen[set.id] = true
+          set.kind = set.kind or "latin"
+          sets[#sets + 1] = set
+        end
       else
         vim.notify("nvim-typing: お題セットを読み込めなかったよ: " .. path, vim.log.levels.WARN)
       end
