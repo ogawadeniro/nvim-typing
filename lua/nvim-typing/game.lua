@@ -32,20 +32,44 @@ local function build_guide(segments)
   return table.concat(parts, "")
 end
 
--- 現在セグメントの候補表示
-local function build_hint(current, matcher)
-  local idx = matcher:progress() + 1
-  local seg = current.segments[idx]
-  if not seg then
-    return "お題クリア！"
+-- 現在セグメントで実際に打たれている表記を選ぶ
+-- 例: じゅ は j → ju、z → zyu、jy → jyu のように追従する
+local function active_variant(seg, partials)
+  local best = nil
+  for _, p in ipairs(partials or {}) do
+    if #p > 0 and (not best or #p > #best) then
+      best = p
+    end
   end
-  local hint = seg.text .. " → " .. table.concat(seg.variants, " / ")
-  local partials = matcher:partials()
-  if #partials > 0 then
-    hint = hint .. "    入力中: " .. table.concat(partials, " / ")
+  if not best then
+    return seg.variants[1]
   end
-  return hint
+  for _, v in ipairs(seg.variants) do
+    if v:sub(1, #best) == best then
+      return v
+    end
+  end
+  return seg.variants[1]
 end
+
+-- ガイドの各セグメント表記を組み立てる
+-- 完了済みセグメントは実際に打った表記、現在セグメントは入力中の表記、
+-- 未入力セグメントは代表表記を使う
+local function build_guide_parts(segments, progress, partials, chosen)
+  local parts = {}
+  for i, seg in ipairs(segments) do
+    if i <= progress then
+      parts[i] = (chosen and chosen[i]) or seg.variants[1]
+    elseif i == progress + 1 then
+      parts[i] = active_variant(seg, partials)
+    else
+      parts[i] = seg.variants[1]
+    end
+  end
+  return parts
+end
+
+-- 現在セグメントの候補表示はUI側で組み立てる（打鍵済みprefixを色分けするため）
 
 -- 外部API: 設定と初期タイプを受け取ってゲームを始める
 function M.start(cfg, initial_type)
@@ -270,6 +294,15 @@ function M:play_key(key)
 end
 
 function M:view()
+  local seg, partials = nil, {}
+  local guide_parts = {}
+  if self.current and self.matcher then
+    local progress = self.matcher:progress()
+    seg = self.current.segments[progress + 1]
+    partials = self.matcher:partials()
+    guide_parts = build_guide_parts(self.current.segments, progress, partials, self.matcher:chosen())
+  end
+
   return {
     remaining = self.timer and self.timer:remaining_ms() or 0,
     correct = self.session and self.session.correct or 0,
@@ -280,9 +313,12 @@ function M:view()
     segments = self.current and self.current.segments or {},
     progress = self.matcher and self.matcher:progress() or 0,
     kind = self.set and self.set.kind or "latin",
-    guide = self.guide or "",
+    guide = table.concat(guide_parts, ""),
+    guide_parts = guide_parts,
     guide_enabled = self.cfg.show_romaji_guide,
-    hint = (self.current and self.matcher) and build_hint(self.current, self.matcher) or "",
+    current_text = seg and seg.text or "",
+    current_variants = seg and seg.variants or {},
+    partials = partials,
   }
 end
 

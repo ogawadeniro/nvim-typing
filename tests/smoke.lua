@@ -6,12 +6,28 @@ local function assert_ok(cond, msg)
 end
 
 local cfg = require("nvim-typing.config").setup({ time_limit = 60 })
+local UI = require("nvim-typing.ui")
+
+-- 選択行ハイライトが付いている行のテキストを返す
+local function highlighted_line(game)
+  local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, 0, -1, { details = true })
+  for _, m in ipairs(marks) do
+    if m[4] and m[4].line_hl_group == "NvimTypingSelected" then
+      return vim.api.nvim_buf_get_lines(game.ui.buf, m[2], m[2] + 1, false)[1]
+    end
+  end
+  return nil
+end
 
 -- 日本語モードで開始
 local game = require("nvim-typing.game").start(cfg, "japanese")
 assert_ok(game ~= nil, "game start")
 assert_ok(game.state == "menu", "menu state")
 assert_ok(game.selected == 2, "japanese selected")
+assert_ok(
+  (highlighted_line(game) or ""):find("日本語", 1, true) ~= nil,
+  "menu highlight matches selection: " .. tostring(highlighted_line(game))
+)
 
 game:on_key(" ")
 assert_ok(game.state == "ready", "ready state")
@@ -68,5 +84,102 @@ assert_ok(game.session.correct > 0, "english correct")
 
 game:close()
 assert_ok(game.closed == true, "closed")
+
+-- ローマ字ガイドの打鍵済みprefixが色分けされるか（別ゲームで確認）
+local g2 = require("nvim-typing.game").start(cfg, "japanese")
+g2:on_key(" ")
+g2:on_key(" ")
+assert_ok(g2.state == "playing", "guide check game playing")
+
+local first_key = g2.guide:sub(1, 1)
+g2:on_key(first_key)
+
+local guide_row
+local buf_lines = vim.api.nvim_buf_get_lines(g2.ui.buf, 0, -1, false)
+for i, line in ipairs(buf_lines) do
+  if line == "  " .. g2.guide then
+    guide_row = i - 1
+  end
+end
+assert_ok(guide_row ~= nil, "guide line found")
+
+local typed_ok = false
+local marks = vim.api.nvim_buf_get_extmarks(g2.ui.buf, UI.ns, { guide_row, 0 }, { guide_row, -1 }, { details = true })
+for _, m in ipairs(marks) do
+  local d = m[4] or {}
+  if d.hl_group == "NvimTypingDone" and m[3] == 2 and (d.end_col or 0) >= 3 then
+    typed_ok = true
+  end
+end
+assert_ok(typed_ok, "typed prefix highlighted on guide")
+g2:close()
+
+-- 入力に応じてガイドの表記が動的に切り替わるか
+local Segment = require("nvim-typing.romaji.segment")
+local Matcher = require("nvim-typing.romaji.matcher")
+
+local function has_line(g, text)
+  for _, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
+    if line == text then
+      return true
+    end
+  end
+  return false
+end
+
+-- ゲームを開いて、指定した読みのお題を強制セットする
+local function new_prompt_game(reading)
+  local g = require("nvim-typing.game").start(cfg, "japanese")
+  g:on_key(" ")
+  g:on_key(" ")
+  g.current = Segment.build(reading, "kana")
+  g.matcher = Matcher.new(g.current.segments)
+  g:render_play()
+  return g
+end
+
+-- じゅ: ju → zyu → jyu
+local g3 = new_prompt_game("じゅ")
+assert_ok(has_line(g3, "  ju"), "initial guide is ju")
+g3:on_key("z")
+assert_ok(has_line(g3, "  zyu"), "guide switches to zyu after z")
+g3:on_key("y")
+assert_ok(has_line(g3, "  zyu"), "guide keeps zyu while typing zy")
+g3:on_key("u")
+assert_ok(g3.session.correct == 3, "zyu completes")
+g3:close()
+
+-- 完了したセグメントも「実際に打った表記」で表示されるか
+-- 例: あした... の「し」を si で打ったら asitamo... になる
+local g4 = new_prompt_game({ display = "明日も晴れるといいな", reading = "あしたもはれるといいな" })
+assert_ok(has_line(g4, "  ashitamoharerutoiina"), "initial guide is ashita...")
+g4:on_key("a")
+g4:on_key("s")
+g4:on_key("i")
+assert_ok(has_line(g4, "  asitamoharerutoiina"), "guide shows si after し completion")
+g4:close()
+
+-- ん: xn / nn / n を打った通りに表示する
+local g5 = new_prompt_game("んあ")
+assert_ok(has_line(g5, "  nna"), "initial んあ guide is nna")
+g5:on_key("x")
+g5:on_key("n")
+assert_ok(has_line(g5, "  xna"), "ん shows xn")
+g5:close()
+
+local g6 = new_prompt_game("んあ")
+g6:on_key("n")
+g6:on_key("n")
+assert_ok(has_line(g6, "  nna"), "ん shows nn before vowel")
+g6:close()
+
+-- 子音の前の ん は n 単体でも通るので、nn を打つと表示が伸びる
+local g7 = new_prompt_game("んか")
+assert_ok(has_line(g7, "  nka"), "initial んか guide is nka")
+g7:on_key("n")
+assert_ok(has_line(g7, "  nka"), "ん shows n before consonant")
+g7:on_key("n")
+assert_ok(has_line(g7, "  nnka"), "ん shows nn before consonant")
+g7:close()
 
 print("smoke test: ok")
