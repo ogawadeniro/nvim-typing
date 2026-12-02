@@ -37,15 +37,16 @@ return function(h)
     h.eq(b.bonus, 3, "bonus")
   end)
 
-  h.test("コンボ30でリセットされ再び1秒ボーナスを狙える", function()
+  h.test("コンボ30でボーナス用カウントだけリセットされる", function()
     local s = Session.new(bonus)
     local last
     for _ = 1, 30 do
       last = s:record_correct()
     end
     h.eq(last, 3, "30回目のボーナスは3秒")
-    h.eq(s.combo, 0, "コンボはリセット")
-    h.eq(s.max_combo, 30, "最大コンボは残る")
+    h.eq(s.bonus_combo, 0, "ボーナス用カウントはリセット")
+    h.eq(s.combo, 30, "コンボは伸び続ける")
+    h.eq(s.max_combo, 30, "最大コンボは30")
 
     local b = s:next_bonus()
     h.eq(b.value, 0, "value")
@@ -63,7 +64,18 @@ return function(h)
       last = s:record_correct()
     end
     h.eq(last, 1, "2周目の10コンボで1秒")
-    h.eq(s.combo, 10, "コンボ10")
+    h.eq(s.combo, 40, "コンボは40まで伸びる")
+    h.eq(s.bonus_combo, 10, "ボーナス用カウントは10")
+  end)
+
+  h.test("ミスしなければ最大コンボは30を超えて伸びる", function()
+    local s = Session.new(bonus)
+    for _ = 1, 45 do
+      s:record_correct()
+    end
+    h.eq(s.max_combo, 45, "最大コンボ45")
+    h.eq(s.combo, 45, "コンボ45")
+    h.eq(s.bonus_combo, 15, "ボーナス用カウントは15")
   end)
 
   h.test("ミスすると最初の区間に戻る", function()
@@ -72,6 +84,9 @@ return function(h)
       s:record_correct()
     end
     s:record_miss()
+    h.eq(s.combo, 0, "コンボ0")
+    h.eq(s.bonus_combo, 0, "ボーナス用カウント0")
+    h.eq(s.max_combo, 12, "最大コンボは残る")
     local b = s:next_bonus()
     h.eq(b.value, 0, "value")
     h.eq(b.span, 10, "span")

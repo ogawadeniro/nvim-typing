@@ -189,11 +189,12 @@ g8:on_key("a")
 g8:on_key("a")
 g8:on_key("a")
 assert_ok(has_line(g8, "  ボーナス [█████░░░░░░░░░░░] 3/10  +1s"), "bonus bar fills with combo")
-g8.session.combo = 29
+g8.session.bonus_combo = 29
 g8:render_play()
 assert_ok(has_line(g8, "  ボーナス [██████████████░░] 9/10  +3s"), "bonus bar near final bonus")
 g8:on_key("a")
-assert_ok(g8.session.combo == 0, "combo resets after final bonus")
+assert_ok(g8.session.bonus_combo == 0, "bonus counter resets after final bonus")
+assert_ok(g8.session.combo == 4, "combo keeps growing")
 assert_ok(has_line(g8, "  ボーナス [░░░░░░░░░░░░░░░░] 0/10  +1s"), "bonus bar restarts at 0/10")
 g8:close()
 
