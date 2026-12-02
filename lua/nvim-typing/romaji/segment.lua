@@ -99,7 +99,14 @@ local function merge_sokuon(tokens)
           local variants, seen = {}, {}
           for _, v in ipairs(nxt.variants) do
             -- 次の音の頭子音を重ねる。cha系は t でも通す（matcha / maccha 両対応）
-            local candidates = { v:sub(1, 1) .. v }
+            -- xtu / ltu / xtsu / ltsu を前置する入力も受け付ける
+            local candidates = {
+              v:sub(1, 1) .. v,
+              "xtu" .. v,
+              "ltu" .. v,
+              "xtsu" .. v,
+              "ltsu" .. v,
+            }
             if v:sub(1, 2) == "ch" then
               candidates[#candidates + 1] = "t" .. v
             end
@@ -131,9 +138,9 @@ local function adjust_n(tokens)
       local nxt = tokens[i + 1]
       local first = nxt and nxt.variants and nxt.variants[1]:sub(1, 1)
       if first and first:match("[aiueoy]") then
-        tok.variants = { "nn", "n'" }
+        tok.variants = { "nn", "n'", "xn" }
       else
-        tok.variants = { "n", "nn", "n'" }
+        tok.variants = { "n", "nn", "n'", "xn" }
       end
     end
   end

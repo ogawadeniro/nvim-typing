@@ -255,7 +255,6 @@ function M:next_prompt()
       self.current = built
       self.matcher = Matcher.new(built.segments)
       self.guide = build_guide(built.segments)
-      self.chosen = {}
       return
     end
     attempts = attempts + 1
@@ -276,8 +275,6 @@ function M:play_key(key)
     return
   end
 
-  local old_progress = self.matcher:progress()
-  local partials_before = self.matcher:partials()
   local result = self.matcher:feed(key)
   if result == "miss" then
     self.session:record_miss()
@@ -286,11 +283,6 @@ function M:play_key(key)
     if bonus then
       self.timer:extend(bonus * 1000)
       self.bonus_total = self.bonus_total + bonus
-    end
-
-    -- セグメントを完了したら、実際に使った表記を記憶する
-    if self.matcher:progress() > old_progress then
-      self:record_chosen(old_progress + 1, partials_before, key)
     end
   end
 
@@ -301,28 +293,6 @@ function M:play_key(key)
   self:render_play()
 end
 
--- 完了したセグメントで実際に打たれた表記を記録する
-function M:record_chosen(index, partials_before, key)
-  local seg = self.current and self.current.segments[index]
-  if not seg then
-    return
-  end
-  local candidates = partials_before
-  if #candidates == 0 then
-    candidates = { "" }
-  end
-  for _, p in ipairs(candidates) do
-    local np = p .. key
-    for _, v in ipairs(seg.variants) do
-      if v == np then
-        self.chosen[index] = v
-        return
-      end
-    end
-  end
-  self.chosen[index] = seg.variants[1]
-end
-
 function M:view()
   local seg, partials = nil, {}
   local guide_parts = {}
@@ -330,7 +300,7 @@ function M:view()
     local progress = self.matcher:progress()
     seg = self.current.segments[progress + 1]
     partials = self.matcher:partials()
-    guide_parts = build_guide_parts(self.current.segments, progress, partials, self.chosen)
+    guide_parts = build_guide_parts(self.current.segments, progress, partials, self.matcher:chosen())
   end
 
   return {

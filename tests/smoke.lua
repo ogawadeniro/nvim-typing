@@ -114,15 +114,9 @@ end
 assert_ok(typed_ok, "typed prefix highlighted on guide")
 g2:close()
 
--- 入力に応じてガイドの表記が動的に切り替わるか（じゅ: ju → zyu）
+-- 入力に応じてガイドの表記が動的に切り替わるか
 local Segment = require("nvim-typing.romaji.segment")
 local Matcher = require("nvim-typing.romaji.matcher")
-local g3 = require("nvim-typing.game").start(cfg, "japanese")
-g3:on_key(" ")
-g3:on_key(" ")
-g3.current = Segment.build("じゅ", "kana")
-g3.matcher = Matcher.new(g3.current.segments)
-g3:render_play()
 
 local function has_line(g, text)
   for _, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
@@ -133,6 +127,19 @@ local function has_line(g, text)
   return false
 end
 
+-- ゲームを開いて、指定した読みのお題を強制セットする
+local function new_prompt_game(reading)
+  local g = require("nvim-typing.game").start(cfg, "japanese")
+  g:on_key(" ")
+  g:on_key(" ")
+  g.current = Segment.build(reading, "kana")
+  g.matcher = Matcher.new(g.current.segments)
+  g:render_play()
+  return g
+end
+
+-- じゅ: ju → zyu → jyu
+local g3 = new_prompt_game("じゅ")
 assert_ok(has_line(g3, "  ju"), "initial guide is ju")
 g3:on_key("z")
 assert_ok(has_line(g3, "  zyu"), "guide switches to zyu after z")
@@ -144,18 +151,35 @@ g3:close()
 
 -- 完了したセグメントも「実際に打った表記」で表示されるか
 -- 例: あした... の「し」を si で打ったら asitamo... になる
-local g4 = require("nvim-typing.game").start(cfg, "japanese")
-g4:on_key(" ")
-g4:on_key(" ")
-g4.current = Segment.build({ display = "明日も晴れるといいな", reading = "あしたもはれるといいな" }, "kana")
-g4.matcher = Matcher.new(g4.current.segments)
-g4.chosen = {}
-g4:render_play()
+local g4 = new_prompt_game({ display = "明日も晴れるといいな", reading = "あしたもはれるといいな" })
 assert_ok(has_line(g4, "  ashitamoharerutoiina"), "initial guide is ashita...")
 g4:on_key("a")
 g4:on_key("s")
 g4:on_key("i")
 assert_ok(has_line(g4, "  asitamoharerutoiina"), "guide shows si after し completion")
 g4:close()
+
+-- ん: xn / nn / n を打った通りに表示する
+local g5 = new_prompt_game("んあ")
+assert_ok(has_line(g5, "  nna"), "initial んあ guide is nna")
+g5:on_key("x")
+g5:on_key("n")
+assert_ok(has_line(g5, "  xna"), "ん shows xn")
+g5:close()
+
+local g6 = new_prompt_game("んあ")
+g6:on_key("n")
+g6:on_key("n")
+assert_ok(has_line(g6, "  nna"), "ん shows nn before vowel")
+g6:close()
+
+-- 子音の前の ん は n 単体でも通るので、nn を打つと表示が伸びる
+local g7 = new_prompt_game("んか")
+assert_ok(has_line(g7, "  nka"), "initial んか guide is nka")
+g7:on_key("n")
+assert_ok(has_line(g7, "  nka"), "ん shows n before consonant")
+g7:on_key("n")
+assert_ok(has_line(g7, "  nnka"), "ん shows nn before consonant")
+g7:close()
 
 print("smoke test: ok")
