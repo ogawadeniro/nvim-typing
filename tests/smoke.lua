@@ -1,8 +1,8 @@
 -- ヘッドレスでの動作確認: nvim --headless -u NONE --cmd "set rtp+=." -l tests/smoke.lua
 local function assert_ok(cond, msg)
-  if not cond then
-    error("smoke test failed: " .. msg, 2)
-  end
+    if not cond then
+        error("smoke test failed: " .. msg, 2)
+    end
 end
 
 local cfg = require("nvim-typing.config").setup({ time_limit = 60 })
@@ -10,13 +10,13 @@ local UI = require("nvim-typing.ui")
 
 -- 選択行ハイライトが付いている行のテキストを返す
 local function highlighted_line(game)
-  local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, 0, -1, { details = true })
-  for _, m in ipairs(marks) do
-    if m[4] and m[4].line_hl_group == "NvimTypingSelected" then
-      return vim.api.nvim_buf_get_lines(game.ui.buf, m[2], m[2] + 1, false)[1]
+    local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, 0, -1, { details = true })
+    for _, m in ipairs(marks) do
+        if m[4] and m[4].line_hl_group == "NvimTypingSelected" then
+            return vim.api.nvim_buf_get_lines(game.ui.buf, m[2], m[2] + 1, false)[1]
+        end
     end
-  end
-  return nil
+    return nil
 end
 
 -- 日本語モードで開始
@@ -25,8 +25,8 @@ assert_ok(game ~= nil, "game start")
 assert_ok(game.state == "menu", "menu state")
 assert_ok(game.selected == 2, "japanese selected")
 assert_ok(
-  (highlighted_line(game) or ""):find("日本語", 1, true) ~= nil,
-  "menu highlight matches selection: " .. tostring(highlighted_line(game))
+    (highlighted_line(game) or ""):find("日本語", 1, true) ~= nil,
+    "menu highlight matches selection: " .. tostring(highlighted_line(game))
 )
 
 game:on_key(" ")
@@ -39,14 +39,14 @@ assert_ok(game.matcher ~= nil, "matcher loaded")
 -- ガイド（代表表記）をなぞって何問かクリアする
 local guard = 0
 while game.session.correct < 40 and guard < 100 do
-  guard = guard + 1
-  local guide = game.guide
-  for _, c in ipairs(require("nvim-typing.romaji.segment")._split_chars(guide)) do
-    game:on_key(c)
-    if game.state ~= "playing" then
-      break
+    guard = guard + 1
+    local guide = game.guide
+    for _, c in ipairs(require("nvim-typing.romaji.segment")._split_chars(guide)) do
+        game:on_key(c)
+        if game.state ~= "playing" then
+            break
+        end
     end
-  end
 end
 
 assert_ok(game.session.correct >= 40, "correct keys: " .. game.session.correct)
@@ -78,7 +78,7 @@ game:on_key(" ")
 assert_ok(game.set.id == "english", "english set: " .. tostring(game.set and game.set.id))
 local guide = game.guide
 for _, c in ipairs(require("nvim-typing.romaji.segment")._split_chars(guide)) do
-  game:on_key(c)
+    game:on_key(c)
 end
 assert_ok(game.session.correct > 0, "english correct")
 
@@ -97,19 +97,19 @@ g2:on_key(first_key)
 local guide_row
 local buf_lines = vim.api.nvim_buf_get_lines(g2.ui.buf, 0, -1, false)
 for i, line in ipairs(buf_lines) do
-  if line == "  " .. g2.guide then
-    guide_row = i - 1
-  end
+    if line == "  " .. g2.guide then
+        guide_row = i - 1
+    end
 end
 assert_ok(guide_row ~= nil, "guide line found")
 
 local typed_ok = false
 local marks = vim.api.nvim_buf_get_extmarks(g2.ui.buf, UI.ns, { guide_row, 0 }, { guide_row, -1 }, { details = true })
 for _, m in ipairs(marks) do
-  local d = m[4] or {}
-  if d.hl_group == "NvimTypingDone" and m[3] == 2 and (d.end_col or 0) >= 3 then
-    typed_ok = true
-  end
+    local d = m[4] or {}
+    if d.hl_group == "NvimTypingDone" and m[3] == 2 and (d.end_col or 0) >= 3 then
+        typed_ok = true
+    end
 end
 assert_ok(typed_ok, "typed prefix highlighted on guide")
 g2:close()
@@ -119,23 +119,23 @@ local Segment = require("nvim-typing.romaji.segment")
 local Matcher = require("nvim-typing.romaji.matcher")
 
 local function has_line(g, text)
-  for _, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
-    if line == text then
-      return true
+    for _, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
+        if line == text then
+            return true
+        end
     end
-  end
-  return false
+    return false
 end
 
 -- ゲームを開いて、指定した読みのお題を強制セットする
 local function new_prompt_game(reading)
-  local g = require("nvim-typing.game").start(cfg, "japanese")
-  g:on_key(" ")
-  g:on_key(" ")
-  g.current = Segment.build(reading, "kana")
-  g.matcher = Matcher.new(g.current.segments)
-  g:render_play()
-  return g
+    local g = require("nvim-typing.game").start(cfg, "japanese")
+    g:on_key(" ")
+    g:on_key(" ")
+    g.current = Segment.build(reading, "kana")
+    g.matcher = Matcher.new(g.current.segments)
+    g:render_play()
+    return g
 end
 
 -- じゅ: ju → zyu → jyu
@@ -205,22 +205,22 @@ g9:on_key("z")
 assert_ok(g9.session.miss == 1, "miss counted")
 assert_ok(g9.ui.flashing == true, "flash starts on miss")
 assert_ok(
-  vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
-  "window background is not changed"
+    vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
+    "window background is not changed"
 )
 
 -- お題の行に赤文字のextmarkが付いているか
 local function has_flash(game)
-  for _, row in ipairs(game.ui.prompt_rows or {}) do
-    local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, { row, 0 }, { row, -1 }, { details = true })
-    for _, m in ipairs(marks) do
-      local d = m[4] or {}
-      if d.hl_group == "NvimTypingMissFlash" then
-        return true
-      end
+    for _, row in ipairs(game.ui.prompt_rows or {}) do
+        local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, { row, 0 }, { row, -1 }, { details = true })
+        for _, m in ipairs(marks) do
+            local d = m[4] or {}
+            if d.hl_group == "NvimTypingMissFlash" then
+                return true
+            end
+        end
     end
-  end
-  return false
+    return false
 end
 
 assert_ok(has_flash(g9), "prompt text flashes red")
@@ -228,8 +228,8 @@ vim.wait(400)
 assert_ok(g9.ui.flashing == false, "flash ends")
 assert_ok(has_flash(g9) == false, "flash mark removed")
 assert_ok(
-  vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
-  "window background unchanged after flash"
+    vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
+    "window background unchanged after flash"
 )
 g9:close()
 

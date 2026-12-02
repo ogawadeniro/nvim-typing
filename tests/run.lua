@@ -7,5 +7,5 @@ require("tests.romaji_spec")(harness)
 require("tests.session_spec")(harness)
 
 if not harness.run() then
-  os.exit(1)
+    os.exit(1)
 end
