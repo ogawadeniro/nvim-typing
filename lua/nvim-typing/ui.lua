@@ -1,0 +1,225 @@
+-- フローティングウィンドウの描画
+local M = {}
+M.__index = M
+
+local ns = vim.api.nvim_create_namespace("nvim-typing")
+
+local function setup_highlights()
+  local function hl(name, opts)
+    opts.default = true
+    vim.api.nvim_set_hl(0, name, opts)
+  end
+  hl("NvimTypingDone", { link = "DiagnosticOk" })
+  hl("NvimTypingCurrent", { bold = true, underline = true })
+  hl("NvimTypingPending", { link = "Comment" })
+  hl("NvimTypingDisplay", { link = "Title" })
+  hl("NvimTypingHeader", { link = "Special" })
+  hl("NvimTypingSelected", { link = "Visual" })
+  hl("NvimTypingHint", { link = "Comment" })
+  hl("NvimTypingTitle", { link = "Title" })
+end
+
+-- 残り時間・スコアのヘッダ
+local function header(state)
+  return string.format(
+    "  残り %5.1fs   正解 %4d   コンボ %3d   ミス %3d",
+    (state.remaining or 0) / 1000,
+    state.correct or 0,
+    state.combo or 0,
+    state.miss or 0
+  )
+end
+
+function M.new(cfg)
+  setup_highlights()
+  return setmetatable({
+    cfg = cfg,
+    width = math.max(40, cfg.window.width),
+    height = math.max(10, cfg.window.height),
+    buf = nil,
+    win = nil,
+  }, M)
+end
+
+function M:valid()
+  return self.buf
+    and vim.api.nvim_buf_is_valid(self.buf)
+    and self.win
+    and vim.api.nvim_win_is_valid(self.win)
+end
+
+function M:open()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].filetype = "nvim-typing"
+
+  local row = math.max(0, math.floor((vim.o.lines - self.height) / 2) - 1)
+  local col = math.max(0, math.floor((vim.o.columns - self.width) / 2))
+
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "editor",
+    width = self.width,
+    height = self.height,
+    row = row,
+    col = col,
+    style = "minimal",
+    border = self.cfg.window.border,
+    title = " nvim-typing ",
+    title_pos = "center",
+  })
+
+  self.buf, self.win = buf, win
+  vim.wo[win].wrap = false
+  vim.wo[win].cursorline = false
+  vim.wo[win].spell = false
+  vim.wo[win].number = false
+  vim.wo[win].relativenumber = false
+  vim.wo[win].signcolumn = "no"
+  vim.wo[win].foldcolumn = "0"
+  vim.wo[win].winhl = "NormalFloat:NormalFloat"
+end
+
+-- バッファ内容を差し替える（高さに足りない分は空行で埋める）
+function M:_set(lines)
+  if not self:valid() then
+    return
+  end
+  while #lines < self.height do
+    lines[#lines + 1] = ""
+  end
+  vim.bo[self.buf].modifiable = true
+  vim.api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
+  vim.bo[self.buf].modifiable = false
+  vim.api.nvim_buf_clear_namespace(self.buf, ns, 0, -1)
+end
+
+function M:_line_hl(row, group)
+  vim.api.nvim_buf_set_extmark(self.buf, ns, row, 0, { line_hl_group = group })
+end
+
+function M:render_menu(sets, selected)
+  local lines = {
+    "",
+    "  nvim-typing",
+    "",
+    "  タイピングタイプを選んでね",
+    "",
+  }
+  local first_item = #lines + 1
+  for i, set in ipairs(sets) do
+    local mark = i == selected and "  > " or "    "
+    lines[#lines + 1] = mark .. set.label
+  end
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "  [j/k] 選択    [Space] スタート    [Esc] 終了"
+
+  self:_set(lines)
+  if not self:valid() then
+    return
+  end
+  self:_line_hl(1, "NvimTypingTitle")
+  self:_line_hl(first_item + selected - 1, "NvimTypingSelected")
+end
+
+function M:render_play(state)
+  local lines = {
+    header(state),
+    "",
+  }
+
+  local display_row
+  if state.kind == "kana" and state.display ~= state.reading then
+    display_row = #lines
+    lines[#lines + 1] = "  " .. state.display
+  end
+
+  local reading_row = #lines
+  lines[#lines + 1] = "  " .. state.reading
+  lines[#lines + 1] = ""
+
+  if state.guide_enabled and state.kind == "kana" and state.guide ~= "" then
+    lines[#lines + 1] = "  " .. state.guide
+  end
+  if state.kind == "kana" and state.hint ~= "" then
+    lines[#lines + 1] = "  " .. state.hint
+  end
+
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "  [Esc] やめる"
+
+  self:_set(lines)
+  if not self:valid() then
+    return
+  end
+
+  self:_line_hl(0, "NvimTypingHeader")
+  if display_row then
+    self:_line_hl(display_row, "NvimTypingDisplay")
+  end
+
+  -- 読み行をセグメント単位で色分け
+  local col = 2
+  for i, seg in ipairs(state.segments) do
+    local group
+    if i <= state.progress then
+      group = "NvimTypingDone"
+    elseif i == state.progress + 1 then
+      group = "NvimTypingCurrent"
+    else
+      group = "NvimTypingPending"
+    end
+    vim.api.nvim_buf_set_extmark(self.buf, ns, reading_row, col, {
+      end_col = col + #seg.text,
+      hl_group = group,
+    })
+    col = col + #seg.text
+  end
+
+  -- カーソルを現在のセグメント先頭へ
+  local cur = math.min(state.progress + 1, #state.segments)
+  local ccol = 2
+  for i = 1, cur - 1 do
+    ccol = ccol + #state.segments[i].text
+  end
+  pcall(vim.api.nvim_win_set_cursor, self.win, { reading_row + 1, ccol })
+end
+
+-- 毎tickの更新はヘッダ行だけ差し替える（ちらつき防止）
+function M:update_header(state)
+  if not self:valid() then
+    return
+  end
+  vim.bo[self.buf].modifiable = true
+  vim.api.nvim_buf_set_lines(self.buf, 0, 1, false, { header(state) })
+  vim.bo[self.buf].modifiable = false
+end
+
+function M:render_result(stats)
+  local lines = {
+    "",
+    "  結果",
+    "",
+    string.format("  正解打鍵数   %d", stats.correct),
+    string.format("  ミス         %d", stats.miss),
+    string.format("  正確率       %.1f%%", stats.accuracy),
+    string.format("  CPM          %d", stats.cpm),
+    string.format("  最大コンボ   %d", stats.max_combo),
+    "",
+    "  [Space] もう一度    [Esc] メニュー",
+  }
+  self:_set(lines)
+  if self:valid() then
+    self:_line_hl(1, "NvimTypingTitle")
+  end
+end
+
+function M:close()
+  if self.win and vim.api.nvim_win_is_valid(self.win) then
+    vim.api.nvim_win_close(self.win, true)
+  end
+  self.win = nil
+  self.buf = nil
+end
+
+return M
