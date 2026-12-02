@@ -3,6 +3,8 @@ local M = {}
 M.__index = M
 
 local ns = vim.api.nvim_create_namespace("nvim-typing")
+-- テストからextmarkを確認できるように公開
+M.ns = ns
 
 local function setup_highlights()
   local function hl(name, opts)
@@ -28,6 +30,19 @@ local function header(state)
     state.combo or 0,
     state.miss or 0
   )
+end
+
+-- partials のうち variant のprefixになっている最長のものを返す
+local function longest_prefix(variant, partials)
+  local best = nil
+  for _, p in ipairs(partials or {}) do
+    if #p > 0 and #p <= #variant and variant:sub(1, #p) == p then
+      if not best or #p > #best then
+        best = p
+      end
+    end
+  end
+  return best
 end
 
 function M.new(cfg)
@@ -98,6 +113,16 @@ function M:_line_hl(row, group)
   vim.api.nvim_buf_set_extmark(self.buf, ns, row, 0, { line_hl_group = group })
 end
 
+function M:_mark(row, start_col, end_col, group)
+  if start_col >= end_col then
+    return
+  end
+  vim.api.nvim_buf_set_extmark(self.buf, ns, row, start_col, {
+    end_col = end_col,
+    hl_group = group,
+  })
+end
+
 function M:render_menu(sets, selected)
   local lines = {
     "",
@@ -119,7 +144,8 @@ function M:render_menu(sets, selected)
     return
   end
   self:_line_hl(1, "NvimTypingTitle")
-  self:_line_hl(first_item + selected - 1, "NvimTypingSelected")
+  -- extmarkのrowは0始まりなので、1始まりの行番号から1引く
+  self:_line_hl(first_item + selected - 2, "NvimTypingSelected")
 end
 
 -- タイプ決定後のスタート待機画面
@@ -155,11 +181,14 @@ function M:render_play(state)
   lines[#lines + 1] = "  " .. state.reading
   lines[#lines + 1] = ""
 
+  local guide_row, hint_row
   if state.guide_enabled and state.kind == "kana" and state.guide ~= "" then
+    guide_row = #lines
     lines[#lines + 1] = "  " .. state.guide
   end
-  if state.kind == "kana" and state.hint ~= "" then
-    lines[#lines + 1] = "  " .. state.hint
+  if state.kind == "kana" and state.current_text ~= "" then
+    hint_row = #lines
+    lines[#lines + 1] = "  " .. state.current_text .. " → " .. table.concat(state.current_variants, " / ")
   end
 
   lines[#lines + 1] = ""
@@ -191,6 +220,41 @@ function M:render_play(state)
       hl_group = group,
     })
     col = col + #seg.text
+  end
+
+  -- ローマ字ガイドも読み行と同じように進捗を色分け
+  -- 完了=緑 / 現在セグメントの打鍵済みprefix=緑 / 残り=下線 / 未入力=グレー
+  if guide_row then
+    local gcol = 2
+    for i, seg in ipairs(state.segments) do
+      local v = seg.variants[1]
+      if i <= state.progress then
+        self:_mark(guide_row, gcol, gcol + #v, "NvimTypingDone")
+      elseif i == state.progress + 1 then
+        local p = longest_prefix(v, state.partials)
+        if p then
+          self:_mark(guide_row, gcol, gcol + #p, "NvimTypingDone")
+          self:_mark(guide_row, gcol + #p, gcol + #v, "NvimTypingCurrent")
+        else
+          self:_mark(guide_row, gcol, gcol + #v, "NvimTypingCurrent")
+        end
+      else
+        self:_mark(guide_row, gcol, gcol + #v, "NvimTypingPending")
+      end
+      gcol = gcol + #v
+    end
+  end
+
+  -- 候補（ju / jyu / zyu）のうち、打鍵済みprefixを緑にする
+  if hint_row then
+    local hcol = #("  " .. state.current_text .. " → ")
+    for _, v in ipairs(state.current_variants) do
+      local p = longest_prefix(v, state.partials)
+      if p then
+        self:_mark(hint_row, hcol, hcol + #p, "NvimTypingDone")
+      end
+      hcol = hcol + #v + #" / "
+    end
   end
 
   -- カーソルを現在のセグメント先頭へ

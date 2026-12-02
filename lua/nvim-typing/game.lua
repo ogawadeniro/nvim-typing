@@ -32,20 +32,7 @@ local function build_guide(segments)
   return table.concat(parts, "")
 end
 
--- 現在セグメントの候補表示
-local function build_hint(current, matcher)
-  local idx = matcher:progress() + 1
-  local seg = current.segments[idx]
-  if not seg then
-    return "お題クリア！"
-  end
-  local hint = seg.text .. " → " .. table.concat(seg.variants, " / ")
-  local partials = matcher:partials()
-  if #partials > 0 then
-    hint = hint .. "    入力中: " .. table.concat(partials, " / ")
-  end
-  return hint
-end
+-- 現在セグメントの候補表示はUI側で組み立てる（打鍵済みprefixを色分けするため）
 
 -- 外部API: 設定と初期タイプを受け取ってゲームを始める
 function M.start(cfg, initial_type)
@@ -270,6 +257,12 @@ function M:play_key(key)
 end
 
 function M:view()
+  local seg, partials = nil, {}
+  if self.current and self.matcher then
+    seg = self.current.segments[self.matcher:progress() + 1]
+    partials = self.matcher:partials()
+  end
+
   return {
     remaining = self.timer and self.timer:remaining_ms() or 0,
     correct = self.session and self.session.correct or 0,
@@ -282,7 +275,9 @@ function M:view()
     kind = self.set and self.set.kind or "latin",
     guide = self.guide or "",
     guide_enabled = self.cfg.show_romaji_guide,
-    hint = (self.current and self.matcher) and build_hint(self.current, self.matcher) or "",
+    current_text = seg and seg.text or "",
+    current_variants = seg and seg.variants or {},
+    partials = partials,
   }
 end
 

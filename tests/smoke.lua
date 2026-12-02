@@ -6,12 +6,28 @@ local function assert_ok(cond, msg)
 end
 
 local cfg = require("nvim-typing.config").setup({ time_limit = 60 })
+local UI = require("nvim-typing.ui")
+
+-- 選択行ハイライトが付いている行のテキストを返す
+local function highlighted_line(game)
+  local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, 0, -1, { details = true })
+  for _, m in ipairs(marks) do
+    if m[4] and m[4].line_hl_group == "NvimTypingSelected" then
+      return vim.api.nvim_buf_get_lines(game.ui.buf, m[2], m[2] + 1, false)[1]
+    end
+  end
+  return nil
+end
 
 -- 日本語モードで開始
 local game = require("nvim-typing.game").start(cfg, "japanese")
 assert_ok(game ~= nil, "game start")
 assert_ok(game.state == "menu", "menu state")
 assert_ok(game.selected == 2, "japanese selected")
+assert_ok(
+  (highlighted_line(game) or ""):find("日本語", 1, true) ~= nil,
+  "menu highlight matches selection: " .. tostring(highlighted_line(game))
+)
 
 game:on_key(" ")
 assert_ok(game.state == "ready", "ready state")
@@ -68,5 +84,34 @@ assert_ok(game.session.correct > 0, "english correct")
 
 game:close()
 assert_ok(game.closed == true, "closed")
+
+-- ローマ字ガイドの打鍵済みprefixが色分けされるか（別ゲームで確認）
+local g2 = require("nvim-typing.game").start(cfg, "japanese")
+g2:on_key(" ")
+g2:on_key(" ")
+assert_ok(g2.state == "playing", "guide check game playing")
+
+local first_key = g2.guide:sub(1, 1)
+g2:on_key(first_key)
+
+local guide_row
+local buf_lines = vim.api.nvim_buf_get_lines(g2.ui.buf, 0, -1, false)
+for i, line in ipairs(buf_lines) do
+  if line == "  " .. g2.guide then
+    guide_row = i - 1
+  end
+end
+assert_ok(guide_row ~= nil, "guide line found")
+
+local typed_ok = false
+local marks = vim.api.nvim_buf_get_extmarks(g2.ui.buf, UI.ns, { guide_row, 0 }, { guide_row, -1 }, { details = true })
+for _, m in ipairs(marks) do
+  local d = m[4] or {}
+  if d.hl_group == "NvimTypingDone" and m[3] == 2 and (d.end_col or 0) >= 3 then
+    typed_ok = true
+  end
+end
+assert_ok(typed_ok, "typed prefix highlighted on guide")
+g2:close()
 
 print("smoke test: ok")
