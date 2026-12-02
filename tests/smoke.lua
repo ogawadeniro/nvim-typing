@@ -142,4 +142,20 @@ g3:on_key("u")
 assert_ok(g3.session.correct == 3, "zyu completes")
 g3:close()
 
+-- 完了したセグメントも「実際に打った表記」で表示されるか
+-- 例: あした... の「し」を si で打ったら asitamo... になる
+local g4 = require("nvim-typing.game").start(cfg, "japanese")
+g4:on_key(" ")
+g4:on_key(" ")
+g4.current = Segment.build({ display = "明日も晴れるといいな", reading = "あしたもはれるといいな" }, "kana")
+g4.matcher = Matcher.new(g4.current.segments)
+g4.chosen = {}
+g4:render_play()
+assert_ok(has_line(g4, "  ashitamoharerutoiina"), "initial guide is ashita...")
+g4:on_key("a")
+g4:on_key("s")
+g4:on_key("i")
+assert_ok(has_line(g4, "  asitamoharerutoiina"), "guide shows si after し completion")
+g4:close()
+
 print("smoke test: ok")
