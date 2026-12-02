@@ -68,10 +68,48 @@ return function(h)
     h.eq(type_string(built, "n'a"), "complete", "n'a")
   end)
 
+  h.test("ん は xn でも入力できる", function()
+    local built = build_kana("んあ")
+    h.eq(type_string(built, "xna"), "complete", "xna")
+    local built2 = build_kana("んか")
+    h.eq(type_string(built2, "xnka"), "complete", "xnka")
+  end)
+
+  h.test("子音の前の ん は n / nn / xn で入力できる", function()
+    local built = build_kana("んか")
+    for _, keys in ipairs({ "nka", "nnka", "xnka" }) do
+      h.eq(type_string(built, keys), "complete", keys)
+    end
+  end)
+
+  h.test("実際に打った表記が chosen に残る", function()
+    local _, n_single = feed_keys(build_kana("んか"), "n")
+    h.eq(n_single:chosen()[1], "n", "ん=n")
+
+    local _, n_double = feed_keys(build_kana("んか"), "nn")
+    h.eq(n_double:chosen()[1], "nn", "ん=nn")
+
+    local _, n_x = feed_keys(build_kana("んあ"), "xn")
+    h.eq(n_x:chosen()[1], "xn", "ん=xn")
+
+    local _, zyu = feed_keys(build_kana("じゅ"), "zyu")
+    h.eq(zyu:chosen()[1], "zyu", "じゅ=zyu")
+
+    local _, si = feed_keys(build_kana("しあ"), "si")
+    h.eq(si:chosen()[1], "si", "し=si")
+  end)
+
   h.test("っか は kka 必須で ka では成功しない", function()
     local built = build_kana("っか")
     h.eq(type_string(built, "ka"), "miss", "ka")
     h.eq(type_string(built, "kka"), "complete", "kka")
+  end)
+
+  h.test("っ は xtu / ltu / xtsu / ltsu を前置しても入力できる", function()
+    local built = build_kana("っか")
+    for _, keys in ipairs({ "xtuka", "ltuka", "xtsuka", "ltsuka" }) do
+      h.eq(type_string(built, keys), "complete", keys)
+    end
   end)
 
   h.test("っちゃ は tcha / ccha で成功する", function()
