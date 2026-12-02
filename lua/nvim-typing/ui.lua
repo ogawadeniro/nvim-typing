@@ -19,6 +19,31 @@ local function setup_highlights()
   hl("NvimTypingSelected", { link = "Visual" })
   hl("NvimTypingHint", { link = "Comment" })
   hl("NvimTypingTitle", { link = "Title" })
+  -- ミス時にお題の背景を赤くフラッシュさせる
+  hl("NvimTypingMissFlash", { bg = "#a02020", ctermbg = 124 })
+end
+
+-- ボーナス進捗バーの幅（表示文字数）
+local BAR_WIDTH = 16
+-- バー1文字あたりのバイト数（extmarkの列計算に使う）
+local BAR_CHAR_BYTES = #"█"
+
+-- 次のボーナスまでのプログレスバーを組み立てる
+-- 返り値: 行テキスト, バー開始バイト位置, 塗りつぶしバイト数, バー全体バイト数
+-- ボーナス設定が無い/打ち止め前で表示不要なら nil
+local function bonus_bar(state)
+  local prefix = "  ボーナス ["
+  if not state.bonus then
+    return nil
+  end
+
+  local ratio = state.bonus.value / math.max(1, state.bonus.span)
+  local suffix = string.format("] %d/%d  +%ds", state.bonus.value, state.bonus.span, state.bonus.bonus)
+
+  local filled = math.floor(ratio * BAR_WIDTH + 0.5)
+  local fill = string.rep("█", filled)
+  local rest = string.rep("░", BAR_WIDTH - filled)
+  return prefix .. fill .. rest .. suffix, #prefix, #fill, BAR_WIDTH * BAR_CHAR_BYTES
 end
 
 -- 残り時間・スコアのヘッダ
@@ -113,14 +138,54 @@ function M:_line_hl(row, group)
   vim.api.nvim_buf_set_extmark(self.buf, ns, row, 0, { line_hl_group = group })
 end
 
-function M:_mark(row, start_col, end_col, group)
+function M:_mark(row, start_col, end_col, group, priority)
   if start_col >= end_col then
     return
   end
   vim.api.nvim_buf_set_extmark(self.buf, ns, row, start_col, {
     end_col = end_col,
     hl_group = group,
+    priority = priority,
   })
+end
+
+-- ミス時にお題の背景を赤くフラッシュさせる
+function M:flash_miss()
+  if not self:valid() then
+    return
+  end
+  -- 連続ミス時は前のフラッシュを打ち切ってから始める
+  self:_clear_flash()
+  self.flashing = true
+
+  -- お題の各行を覆うように赤背景のextmarkを重ねる
+  -- extmarkのデフォルト優先度(4096)より高くして、進捗の色分けより手前に表示する
+  for _, row in ipairs(self.prompt_rows or {}) do
+    local line = vim.api.nvim_buf_get_lines(self.buf, row, row + 1, false)[1] or ""
+    self:_mark(row, 0, #line, "NvimTypingMissFlash", 5000)
+  end
+
+  local ms = self.cfg.miss_flash_ms or 120
+  self.flash_timer = vim.defer_fn(function()
+    self.flash_timer = nil
+    self.flashing = false
+    -- 赤背景を消すため、最後の状態で描き直す
+    if self.last_state and self:valid() then
+      self:render_play(self.last_state)
+    end
+  end, ms)
+end
+
+-- フラッシュ状態を解除する（タイマーを止める）
+function M:_clear_flash()
+  self.flashing = false
+  if self.flash_timer then
+    pcall(function()
+      self.flash_timer:stop()
+      self.flash_timer:close()
+    end)
+    self.flash_timer = nil
+  end
 end
 
 function M:render_menu(sets, selected)
@@ -168,8 +233,18 @@ end
 function M:render_play(state)
   local lines = {
     header(state),
-    "",
   }
+
+  -- 次の連続成功ボーナスまでの進捗バー
+  local bonus_row, bonus_start, bonus_fill, bonus_width
+  local bar_text, bar_start, bar_fill, bar_width = bonus_bar(state)
+  if bar_text then
+    bonus_row = #lines
+    lines[#lines + 1] = bar_text
+    bonus_start, bonus_fill, bonus_width = bar_start, bar_fill, bar_width
+  end
+
+  lines[#lines + 1] = ""
 
   local display_row
   if state.kind == "kana" and state.display ~= state.reading then
@@ -200,6 +275,11 @@ function M:render_play(state)
   end
 
   self:_line_hl(0, "NvimTypingHeader")
+  -- バーは塗りつぶし部分=緑、残り=グレー
+  if bonus_row then
+    self:_mark(bonus_row, bonus_start, bonus_start + bonus_fill, "NvimTypingDone")
+    self:_mark(bonus_row, bonus_start + bonus_fill, bonus_start + bonus_width, "NvimTypingPending")
+  end
   if display_row then
     self:_line_hl(display_row, "NvimTypingDisplay")
   end
@@ -264,6 +344,16 @@ function M:render_play(state)
     ccol = ccol + #state.segments[i].text
   end
   pcall(vim.api.nvim_win_set_cursor, self.win, { reading_row + 1, ccol })
+
+  -- ミス時の赤フラッシュで塗るお題の行と、再描画用の状態を覚えておく
+  self.last_state = state
+  self.prompt_rows = {}
+  -- nil が混ざると ipairs が止まるので、1件ずつ追加する
+  for _, row in ipairs({ display_row or false, reading_row or false, guide_row or false, hint_row or false }) do
+    if row then
+      self.prompt_rows[#self.prompt_rows + 1] = row
+    end
+  end
 end
 
 -- 毎tickの更新はヘッダ行だけ差し替える（ちらつき防止）
@@ -296,6 +386,7 @@ function M:render_result(stats)
 end
 
 function M:close()
+  self:_clear_flash()
   if self.win and vim.api.nvim_win_is_valid(self.win) then
     vim.api.nvim_win_close(self.win, true)
   end

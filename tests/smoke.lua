@@ -182,4 +182,62 @@ g7:on_key("n")
 assert_ok(has_line(g7, "  nnka"), "ん shows nn before consonant")
 g7:close()
 
+-- 連続成功ボーナスまでのプログレスバー
+local g8 = new_prompt_game("ああああああ")
+assert_ok(has_line(g8, "  ボーナス [░░░░░░░░░░░░░░░░] 0/10  +1s"), "bonus bar starts at 0/10")
+g8:on_key("a")
+g8:on_key("a")
+g8:on_key("a")
+assert_ok(has_line(g8, "  ボーナス [█████░░░░░░░░░░░] 3/10  +1s"), "bonus bar fills with combo")
+g8.session.bonus_combo = 29
+g8:render_play()
+assert_ok(has_line(g8, "  ボーナス [██████████████░░] 9/10  +3s"), "bonus bar near final bonus")
+g8:on_key("a")
+assert_ok(g8.session.bonus_combo == 0, "bonus counter resets after final bonus")
+assert_ok(g8.session.combo == 4, "combo keeps growing")
+assert_ok(has_line(g8, "  ボーナス [░░░░░░░░░░░░░░░░] 0/10  +1s"), "bonus bar restarts at 0/10")
+g8:close()
+
+-- ミスでお題の文字が赤くフラッシュする
+local g9 = new_prompt_game("あ")
+assert_ok(g9.ui.flashing ~= true, "not flashing initially")
+g9:on_key("z")
+assert_ok(g9.session.miss == 1, "miss counted")
+assert_ok(g9.ui.flashing == true, "flash starts on miss")
+assert_ok(
+  vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
+  "window background is not changed"
+)
+
+-- お題の行に赤文字のextmarkが付いているか
+local function has_flash(game)
+  for _, row in ipairs(game.ui.prompt_rows or {}) do
+    local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, { row, 0 }, { row, -1 }, { details = true })
+    for _, m in ipairs(marks) do
+      local d = m[4] or {}
+      if d.hl_group == "NvimTypingMissFlash" then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+assert_ok(has_flash(g9), "prompt text flashes red")
+vim.wait(400)
+assert_ok(g9.ui.flashing == false, "flash ends")
+assert_ok(has_flash(g9) == false, "flash mark removed")
+assert_ok(
+  vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
+  "window background unchanged after flash"
+)
+g9:close()
+
+-- runtimepath に同じプラグインが二重に入ってもお題セットが重複しない
+local cwd = vim.fn.getcwd()
+vim.opt.rtp:append(cwd)
+local deduped = require("nvim-typing.sets").load(cfg)
+vim.opt.rtp:remove(cwd)
+assert_ok(#deduped == 3, "sets deduplicated by id (got " .. #deduped .. ")")
+
 print("smoke test: ok")

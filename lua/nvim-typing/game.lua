@@ -276,7 +276,8 @@ function M:play_key(key)
   end
 
   local result = self.matcher:feed(key)
-  if result == "miss" then
+  local missed = result == "miss"
+  if missed then
     self.session:record_miss()
   else
     local bonus = self.session:record_correct()
@@ -291,6 +292,11 @@ function M:play_key(key)
   end
 
   self:render_play()
+
+  -- 描画でextmarkがクリアされるので、フラッシュは描画後に付ける
+  if missed and self.cfg.miss_flash and self.ui then
+    self.ui:flash_miss()
+  end
 end
 
 function M:view()
@@ -319,6 +325,8 @@ function M:view()
     current_text = seg and seg.text or "",
     current_variants = seg and seg.variants or {},
     partials = partials,
+    -- 次の連続成功ボーナスまでの進捗
+    bonus = self.session and self.session:next_bonus() or nil,
   }
 end
 
