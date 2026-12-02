@@ -14,6 +14,8 @@ assert_ok(game.state == "menu", "menu state")
 assert_ok(game.selected == 2, "japanese selected")
 
 game:on_key(" ")
+assert_ok(game.state == "ready", "ready state")
+game:on_key(" ")
 assert_ok(game.state == "playing", "playing state")
 assert_ok(game.current ~= nil, "prompt loaded")
 assert_ok(game.matcher ~= nil, "matcher loaded")
@@ -54,6 +56,8 @@ assert_ok(game.state == "menu", "back to menu")
 
 -- 英語モードに切り替えて開始
 game:on_key("k")
+game:on_key(" ")
+assert_ok(game.state == "ready", "english ready")
 game:on_key(" ")
 assert_ok(game.set.id == "english", "english set: " .. tostring(game.set and game.set.id))
 local guide = game.guide

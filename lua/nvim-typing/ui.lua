@@ -107,12 +107,12 @@ function M:render_menu(sets, selected)
     "",
   }
   local first_item = #lines + 1
-  for i, set in ipairs(sets) do
-    local mark = i == selected and "  > " or "    "
-    lines[#lines + 1] = mark .. set.label
+  for _, set in ipairs(sets) do
+    -- 選択中かどうかは行ハイライトだけで示す（「>」は付けない）
+    lines[#lines + 1] = "    " .. set.label
   end
   lines[#lines + 1] = ""
-  lines[#lines + 1] = "  [j/k] 選択    [Space] スタート    [Esc] 終了"
+  lines[#lines + 1] = "  [j/k] 選択    [Space] 決定    [Esc] 終了"
 
   self:_set(lines)
   if not self:valid() then
@@ -120,6 +120,23 @@ function M:render_menu(sets, selected)
   end
   self:_line_hl(1, "NvimTypingTitle")
   self:_line_hl(first_item + selected - 1, "NvimTypingSelected")
+end
+
+-- タイプ決定後のスタート待機画面
+function M:render_ready(set)
+  local lines = {
+    "",
+    "  準備OK",
+    "",
+    "  タイプ: " .. set.label,
+    "",
+    "  [Space] スタート",
+    "  [Esc] メニューに戻る",
+  }
+  self:_set(lines)
+  if self:valid() then
+    self:_line_hl(1, "NvimTypingTitle")
+  end
 end
 
 function M:render_play(state)

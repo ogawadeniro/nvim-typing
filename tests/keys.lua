@@ -9,7 +9,13 @@ end
 local game = require("nvim-typing.game").start(require("nvim-typing.config").get(), "command")
 assert_ok(game.state == "menu", "menu")
 
--- スペースで開始（バッファローカルの <Space> マップ経由）
+-- スペースで待機画面へ、もう一度スペースで開始
+vim.api.nvim_feedkeys(" ", "x", false)
+vim.wait(200, function()
+  return game.state == "ready"
+end)
+assert_ok(game.state == "ready", "space goes to ready")
+
 vim.api.nvim_feedkeys(" ", "x", false)
 vim.wait(200, function()
   return game.state == "playing"
