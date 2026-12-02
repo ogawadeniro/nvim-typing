@@ -278,6 +278,10 @@ function M:play_key(key)
   local result = self.matcher:feed(key)
   if result == "miss" then
     self.session:record_miss()
+    -- ミスしたことを一瞬の赤フラッシュで知らせる
+    if self.cfg.miss_flash and self.ui then
+      self.ui:flash_miss()
+    end
   else
     local bonus = self.session:record_correct()
     if bonus then
@@ -319,6 +323,9 @@ function M:view()
     current_text = seg and seg.text or "",
     current_variants = seg and seg.variants or {},
     partials = partials,
+    -- 次の連続成功ボーナスまでの進捗
+    bonus = self.session and self.session:next_bonus() or nil,
+    bonus_done = self.session and self.session:bonus_done() or false,
   }
 end
 

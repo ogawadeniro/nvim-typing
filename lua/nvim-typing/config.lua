@@ -9,6 +9,9 @@ local defaults = {
   bonus = { { 10, 1 }, { 20, 2 }, { 30, 3 } },
   -- ローマ字ガイドを表示するか
   show_romaji_guide = true,
+  -- ミスしたときに画面を赤くフラッシュするか / フラッシュ時間(ms)
+  miss_flash = true,
+  miss_flash_ms = 120,
   -- フローティングウィンドウ
   window = {
     width = 72,

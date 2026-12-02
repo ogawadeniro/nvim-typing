@@ -182,4 +182,28 @@ g7:on_key("n")
 assert_ok(has_line(g7, "  nnka"), "ん shows nn before consonant")
 g7:close()
 
+-- 連続成功ボーナスまでのプログレスバー
+local g8 = new_prompt_game("ああああああ")
+assert_ok(has_line(g8, "  ボーナス [░░░░░░░░░░░░░░░░] 0/10  +1s"), "bonus bar starts at 0/10")
+g8:on_key("a")
+g8:on_key("a")
+g8:on_key("a")
+assert_ok(has_line(g8, "  ボーナス [█████░░░░░░░░░░░] 3/10  +1s"), "bonus bar fills with combo")
+g8.session.combo = 30
+g8:render_play()
+assert_ok(has_line(g8, "  ボーナス [████████████████] MAX"), "bonus bar shows MAX")
+g8:close()
+
+-- ミスで画面が赤くフラッシュする
+local g9 = new_prompt_game("あ")
+assert_ok(g9.ui.flashing ~= true, "not flashing initially")
+g9:on_key("z")
+assert_ok(g9.session.miss == 1, "miss counted")
+assert_ok(g9.ui.flashing == true, "flash starts on miss")
+assert_ok(vim.wo[g9.ui.win].winhl == "NormalFloat:NvimTypingMissFlash", "flash highlight applied")
+vim.wait(400)
+assert_ok(g9.ui.flashing == false, "flash ends")
+assert_ok(vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat", "flash highlight restored")
+g9:close()
+
 print("smoke test: ok")

@@ -33,6 +33,32 @@ function M:record_miss()
   self.combo = 0
 end
 
+-- 次のボーナスまでの進捗を返す（全ボーナスを取り切っていたら nil）
+-- value/span は今の区間で打った数と、その区間の必要数
+function M:next_bonus()
+  local prev = 0
+  for _, b in ipairs(self.bonus) do
+    if self.combo < b[1] then
+      return {
+        value = self.combo - prev,
+        span = b[1] - prev,
+        target = b[1],
+        bonus = b[2],
+      }
+    end
+    prev = b[1]
+  end
+  return nil
+end
+
+-- ボーナスを全部取り切ったか（プログレスバーを MAX 表示にする）
+function M:bonus_done()
+  if #self.bonus == 0 then
+    return false
+  end
+  return self.combo >= self.bonus[#self.bonus][1]
+end
+
 function M:accuracy()
   local total = self.correct + self.miss
   if total == 0 then

@@ -19,6 +19,35 @@ local function setup_highlights()
   hl("NvimTypingSelected", { link = "Visual" })
   hl("NvimTypingHint", { link = "Comment" })
   hl("NvimTypingTitle", { link = "Title" })
+  -- ミス時の赤フラッシュ用（一瞬だけ背景を赤にする）
+  hl("NvimTypingMissFlash", { bg = "#a02020", ctermbg = 124 })
+end
+
+-- ボーナス進捗バーの幅（表示文字数）
+local BAR_WIDTH = 16
+-- バー1文字あたりのバイト数（extmarkの列計算に使う）
+local BAR_CHAR_BYTES = #"█"
+
+-- 次のボーナスまでのプログレスバーを組み立てる
+-- 返り値: 行テキスト, バー開始バイト位置, 塗りつぶしバイト数, バー全体バイト数
+-- ボーナス設定が無い/打ち止め前で表示不要なら nil
+local function bonus_bar(state)
+  local prefix = "  ボーナス ["
+  local ratio, suffix
+  if state.bonus then
+    ratio = state.bonus.value / math.max(1, state.bonus.span)
+    suffix = string.format("] %d/%d  +%ds", state.bonus.value, state.bonus.span, state.bonus.bonus)
+  elseif state.bonus_done then
+    ratio = 1
+    suffix = "] MAX"
+  else
+    return nil
+  end
+
+  local filled = math.floor(ratio * BAR_WIDTH + 0.5)
+  local fill = string.rep("█", filled)
+  local rest = string.rep("░", BAR_WIDTH - filled)
+  return prefix .. fill .. rest .. suffix, #prefix, #fill, BAR_WIDTH * BAR_CHAR_BYTES
 end
 
 -- 残り時間・スコアのヘッダ
@@ -123,6 +152,38 @@ function M:_mark(row, start_col, end_col, group)
   })
 end
 
+-- ミス時に画面全体を赤くフラッシュさせる
+function M:flash_miss()
+  if not self:valid() then
+    return
+  end
+  -- 連続ミス時は前のフラッシュを打ち切ってから始める
+  self:_clear_flash()
+  self.flashing = true
+  vim.wo[self.win].winhl = "NormalFloat:NvimTypingMissFlash"
+
+  local ms = self.cfg.miss_flash_ms or 120
+  self.flash_timer = vim.defer_fn(function()
+    self.flash_timer = nil
+    self:_clear_flash()
+  end, ms)
+end
+
+-- フラッシュ状態を解除する（タイマー停止 + 背景を戻す）
+function M:_clear_flash()
+  self.flashing = false
+  if self.flash_timer then
+    pcall(function()
+      self.flash_timer:stop()
+      self.flash_timer:close()
+    end)
+    self.flash_timer = nil
+  end
+  if self:valid() then
+    vim.wo[self.win].winhl = "NormalFloat:NormalFloat"
+  end
+end
+
 function M:render_menu(sets, selected)
   local lines = {
     "",
@@ -168,8 +229,18 @@ end
 function M:render_play(state)
   local lines = {
     header(state),
-    "",
   }
+
+  -- 次の連続成功ボーナスまでの進捗バー
+  local bonus_row, bonus_start, bonus_fill, bonus_width
+  local bar_text, bar_start, bar_fill, bar_width = bonus_bar(state)
+  if bar_text then
+    bonus_row = #lines
+    lines[#lines + 1] = bar_text
+    bonus_start, bonus_fill, bonus_width = bar_start, bar_fill, bar_width
+  end
+
+  lines[#lines + 1] = ""
 
   local display_row
   if state.kind == "kana" and state.display ~= state.reading then
@@ -200,6 +271,11 @@ function M:render_play(state)
   end
 
   self:_line_hl(0, "NvimTypingHeader")
+  -- バーは塗りつぶし部分=緑、残り=グレー
+  if bonus_row then
+    self:_mark(bonus_row, bonus_start, bonus_start + bonus_fill, "NvimTypingDone")
+    self:_mark(bonus_row, bonus_start + bonus_fill, bonus_start + bonus_width, "NvimTypingPending")
+  end
   if display_row then
     self:_line_hl(display_row, "NvimTypingDisplay")
   end
@@ -296,6 +372,7 @@ function M:render_result(stats)
 end
 
 function M:close()
+  self:_clear_flash()
   if self.win and vim.api.nvim_win_is_valid(self.win) then
     vim.api.nvim_win_close(self.win, true)
   end
