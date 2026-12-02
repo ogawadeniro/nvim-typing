@@ -182,9 +182,9 @@ function M:render_play(state)
   lines[#lines + 1] = ""
 
   local guide_row, hint_row
-  if state.guide_enabled and state.kind == "kana" and state.guide ~= "" then
+  if state.guide_enabled and state.kind == "kana" and #state.guide_parts > 0 then
     guide_row = #lines
-    lines[#lines + 1] = "  " .. state.guide
+    lines[#lines + 1] = "  " .. table.concat(state.guide_parts, "")
   end
   if state.kind == "kana" and state.current_text ~= "" then
     hint_row = #lines
@@ -227,7 +227,7 @@ function M:render_play(state)
   if guide_row then
     local gcol = 2
     for i, seg in ipairs(state.segments) do
-      local v = seg.variants[1]
+      local v = state.guide_parts[i] or seg.variants[1]
       if i <= state.progress then
         self:_mark(guide_row, gcol, gcol + #v, "NvimTypingDone")
       elseif i == state.progress + 1 then

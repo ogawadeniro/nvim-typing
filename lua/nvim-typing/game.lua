@@ -32,6 +32,39 @@ local function build_guide(segments)
   return table.concat(parts, "")
 end
 
+-- 現在セグメントで実際に打たれている表記を選ぶ
+-- 例: じゅ は j → ju、z → zyu、jy → jyu のように追従する
+local function active_variant(seg, partials)
+  local best = nil
+  for _, p in ipairs(partials or {}) do
+    if #p > 0 and (not best or #p > #best) then
+      best = p
+    end
+  end
+  if not best then
+    return seg.variants[1]
+  end
+  for _, v in ipairs(seg.variants) do
+    if v:sub(1, #best) == best then
+      return v
+    end
+  end
+  return seg.variants[1]
+end
+
+-- ガイドの各セグメント表記を組み立てる（現在セグメントだけ動的に切り替える）
+local function build_guide_parts(segments, progress, partials)
+  local parts = {}
+  for i, seg in ipairs(segments) do
+    if i == progress + 1 then
+      parts[i] = active_variant(seg, partials)
+    else
+      parts[i] = seg.variants[1]
+    end
+  end
+  return parts
+end
+
 -- 現在セグメントの候補表示はUI側で組み立てる（打鍵済みprefixを色分けするため）
 
 -- 外部API: 設定と初期タイプを受け取ってゲームを始める
@@ -258,9 +291,12 @@ end
 
 function M:view()
   local seg, partials = nil, {}
+  local guide_parts = {}
   if self.current and self.matcher then
-    seg = self.current.segments[self.matcher:progress() + 1]
+    local progress = self.matcher:progress()
+    seg = self.current.segments[progress + 1]
     partials = self.matcher:partials()
+    guide_parts = build_guide_parts(self.current.segments, progress, partials)
   end
 
   return {
@@ -273,7 +309,8 @@ function M:view()
     segments = self.current and self.current.segments or {},
     progress = self.matcher and self.matcher:progress() or 0,
     kind = self.set and self.set.kind or "latin",
-    guide = self.guide or "",
+    guide = table.concat(guide_parts, ""),
+    guide_parts = guide_parts,
     guide_enabled = self.cfg.show_romaji_guide,
     current_text = seg and seg.text or "",
     current_variants = seg and seg.variants or {},

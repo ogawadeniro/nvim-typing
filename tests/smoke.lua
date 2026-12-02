@@ -114,4 +114,32 @@ end
 assert_ok(typed_ok, "typed prefix highlighted on guide")
 g2:close()
 
+-- 入力に応じてガイドの表記が動的に切り替わるか（じゅ: ju → zyu）
+local Segment = require("nvim-typing.romaji.segment")
+local Matcher = require("nvim-typing.romaji.matcher")
+local g3 = require("nvim-typing.game").start(cfg, "japanese")
+g3:on_key(" ")
+g3:on_key(" ")
+g3.current = Segment.build("じゅ", "kana")
+g3.matcher = Matcher.new(g3.current.segments)
+g3:render_play()
+
+local function has_line(g, text)
+  for _, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
+    if line == text then
+      return true
+    end
+  end
+  return false
+end
+
+assert_ok(has_line(g3, "  ju"), "initial guide is ju")
+g3:on_key("z")
+assert_ok(has_line(g3, "  zyu"), "guide switches to zyu after z")
+g3:on_key("y")
+assert_ok(has_line(g3, "  zyu"), "guide keeps zyu while typing zy")
+g3:on_key("u")
+assert_ok(g3.session.correct == 3, "zyu completes")
+g3:close()
+
 print("smoke test: ok")
