@@ -19,8 +19,8 @@ local function setup_highlights()
   hl("NvimTypingSelected", { link = "Visual" })
   hl("NvimTypingHint", { link = "Comment" })
   hl("NvimTypingTitle", { link = "Title" })
-  -- ミス時にお題の文字を赤くフラッシュさせる（背景は変えない）
-  hl("NvimTypingMissFlash", { fg = "#ff5555", bold = true, ctermfg = 203 })
+  -- ミス時にお題の背景を赤くフラッシュさせる
+  hl("NvimTypingMissFlash", { bg = "#a02020", ctermbg = 124 })
 end
 
 -- ボーナス進捗バーの幅（表示文字数）
@@ -33,16 +33,12 @@ local BAR_CHAR_BYTES = #"█"
 -- ボーナス設定が無い/打ち止め前で表示不要なら nil
 local function bonus_bar(state)
   local prefix = "  ボーナス ["
-  local ratio, suffix
-  if state.bonus then
-    ratio = state.bonus.value / math.max(1, state.bonus.span)
-    suffix = string.format("] %d/%d  +%ds", state.bonus.value, state.bonus.span, state.bonus.bonus)
-  elseif state.bonus_done then
-    ratio = 1
-    suffix = "] MAX"
-  else
+  if not state.bonus then
     return nil
   end
+
+  local ratio = state.bonus.value / math.max(1, state.bonus.span)
+  local suffix = string.format("] %d/%d  +%ds", state.bonus.value, state.bonus.span, state.bonus.bonus)
 
   local filled = math.floor(ratio * BAR_WIDTH + 0.5)
   local fill = string.rep("█", filled)
@@ -153,7 +149,7 @@ function M:_mark(row, start_col, end_col, group, priority)
   })
 end
 
--- ミス時にお題の文字を赤くフラッシュさせる
+-- ミス時にお題の背景を赤くフラッシュさせる
 function M:flash_miss()
   if not self:valid() then
     return
@@ -162,18 +158,18 @@ function M:flash_miss()
   self:_clear_flash()
   self.flashing = true
 
-  -- お題の各行を覆うように赤文字のextmarkを重ねる
-  -- priorityを高くして、進捗の色分けより手前に表示する
+  -- お題の各行を覆うように赤背景のextmarkを重ねる
+  -- extmarkのデフォルト優先度(4096)より高くして、進捗の色分けより手前に表示する
   for _, row in ipairs(self.prompt_rows or {}) do
     local line = vim.api.nvim_buf_get_lines(self.buf, row, row + 1, false)[1] or ""
-    self:_mark(row, 0, #line, "NvimTypingMissFlash", 100)
+    self:_mark(row, 0, #line, "NvimTypingMissFlash", 5000)
   end
 
   local ms = self.cfg.miss_flash_ms or 120
   self.flash_timer = vim.defer_fn(function()
     self.flash_timer = nil
     self.flashing = false
-    -- 赤文字を消すため、最後の状態で描き直す
+    -- 赤背景を消すため、最後の状態で描き直す
     if self.last_state and self:valid() then
       self:render_play(self.last_state)
     end

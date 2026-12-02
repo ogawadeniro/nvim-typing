@@ -327,7 +327,6 @@ function M:view()
     partials = partials,
     -- 次の連続成功ボーナスまでの進捗
     bonus = self.session and self.session:next_bonus() or nil,
-    bonus_done = self.session and self.session:bonus_done() or false,
   }
 end
 
