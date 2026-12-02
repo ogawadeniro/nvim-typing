@@ -19,8 +19,8 @@ local function setup_highlights()
   hl("NvimTypingSelected", { link = "Visual" })
   hl("NvimTypingHint", { link = "Comment" })
   hl("NvimTypingTitle", { link = "Title" })
-  -- ミス時の赤フラッシュ用（一瞬だけ背景を赤にする）
-  hl("NvimTypingMissFlash", { bg = "#a02020", ctermbg = 124 })
+  -- ミス時にお題の文字を赤くフラッシュさせる（背景は変えない）
+  hl("NvimTypingMissFlash", { fg = "#ff5555", bold = true, ctermfg = 203 })
 end
 
 -- ボーナス進捗バーの幅（表示文字数）
@@ -142,17 +142,18 @@ function M:_line_hl(row, group)
   vim.api.nvim_buf_set_extmark(self.buf, ns, row, 0, { line_hl_group = group })
 end
 
-function M:_mark(row, start_col, end_col, group)
+function M:_mark(row, start_col, end_col, group, priority)
   if start_col >= end_col then
     return
   end
   vim.api.nvim_buf_set_extmark(self.buf, ns, row, start_col, {
     end_col = end_col,
     hl_group = group,
+    priority = priority,
   })
 end
 
--- ミス時に画面全体を赤くフラッシュさせる
+-- ミス時にお題の文字を赤くフラッシュさせる
 function M:flash_miss()
   if not self:valid() then
     return
@@ -160,16 +161,26 @@ function M:flash_miss()
   -- 連続ミス時は前のフラッシュを打ち切ってから始める
   self:_clear_flash()
   self.flashing = true
-  vim.wo[self.win].winhl = "NormalFloat:NvimTypingMissFlash"
+
+  -- お題の各行を覆うように赤文字のextmarkを重ねる
+  -- priorityを高くして、進捗の色分けより手前に表示する
+  for _, row in ipairs(self.prompt_rows or {}) do
+    local line = vim.api.nvim_buf_get_lines(self.buf, row, row + 1, false)[1] or ""
+    self:_mark(row, 0, #line, "NvimTypingMissFlash", 100)
+  end
 
   local ms = self.cfg.miss_flash_ms or 120
   self.flash_timer = vim.defer_fn(function()
     self.flash_timer = nil
-    self:_clear_flash()
+    self.flashing = false
+    -- 赤文字を消すため、最後の状態で描き直す
+    if self.last_state and self:valid() then
+      self:render_play(self.last_state)
+    end
   end, ms)
 end
 
--- フラッシュ状態を解除する（タイマー停止 + 背景を戻す）
+-- フラッシュ状態を解除する（タイマーを止める）
 function M:_clear_flash()
   self.flashing = false
   if self.flash_timer then
@@ -178,9 +189,6 @@ function M:_clear_flash()
       self.flash_timer:close()
     end)
     self.flash_timer = nil
-  end
-  if self:valid() then
-    vim.wo[self.win].winhl = "NormalFloat:NormalFloat"
   end
 end
 
@@ -340,6 +348,16 @@ function M:render_play(state)
     ccol = ccol + #state.segments[i].text
   end
   pcall(vim.api.nvim_win_set_cursor, self.win, { reading_row + 1, ccol })
+
+  -- ミス時の赤フラッシュで塗るお題の行と、再描画用の状態を覚えておく
+  self.last_state = state
+  self.prompt_rows = {}
+  -- nil が混ざると ipairs が止まるので、1件ずつ追加する
+  for _, row in ipairs({ display_row or false, reading_row or false, guide_row or false, hint_row or false }) do
+    if row then
+      self.prompt_rows[#self.prompt_rows + 1] = row
+    end
+  end
 end
 
 -- 毎tickの更新はヘッダ行だけ差し替える（ちらつき防止）

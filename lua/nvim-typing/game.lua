@@ -276,12 +276,9 @@ function M:play_key(key)
   end
 
   local result = self.matcher:feed(key)
-  if result == "miss" then
+  local missed = result == "miss"
+  if missed then
     self.session:record_miss()
-    -- ミスしたことを一瞬の赤フラッシュで知らせる
-    if self.cfg.miss_flash and self.ui then
-      self.ui:flash_miss()
-    end
   else
     local bonus = self.session:record_correct()
     if bonus then
@@ -295,6 +292,11 @@ function M:play_key(key)
   end
 
   self:render_play()
+
+  -- 描画でextmarkがクリアされるので、フラッシュは描画後に付ける
+  if missed and self.cfg.miss_flash and self.ui then
+    self.ui:flash_miss()
+  end
 end
 
 function M:view()

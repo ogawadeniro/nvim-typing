@@ -194,16 +194,39 @@ g8:render_play()
 assert_ok(has_line(g8, "  ボーナス [████████████████] MAX"), "bonus bar shows MAX")
 g8:close()
 
--- ミスで画面が赤くフラッシュする
+-- ミスでお題の文字が赤くフラッシュする
 local g9 = new_prompt_game("あ")
 assert_ok(g9.ui.flashing ~= true, "not flashing initially")
 g9:on_key("z")
 assert_ok(g9.session.miss == 1, "miss counted")
 assert_ok(g9.ui.flashing == true, "flash starts on miss")
-assert_ok(vim.wo[g9.ui.win].winhl == "NormalFloat:NvimTypingMissFlash", "flash highlight applied")
+assert_ok(
+  vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
+  "window background is not changed"
+)
+
+-- お題の行に赤文字のextmarkが付いているか
+local function has_flash(game)
+  for _, row in ipairs(game.ui.prompt_rows or {}) do
+    local marks = vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, { row, 0 }, { row, -1 }, { details = true })
+    for _, m in ipairs(marks) do
+      local d = m[4] or {}
+      if d.hl_group == "NvimTypingMissFlash" then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+assert_ok(has_flash(g9), "prompt text flashes red")
 vim.wait(400)
 assert_ok(g9.ui.flashing == false, "flash ends")
-assert_ok(vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat", "flash highlight restored")
+assert_ok(has_flash(g9) == false, "flash mark removed")
+assert_ok(
+  vim.wo[g9.ui.win].winhl == "NormalFloat:NormalFloat",
+  "window background unchanged after flash"
+)
 g9:close()
 
 -- runtimepath に同じプラグインが二重に入ってもお題セットが重複しない
