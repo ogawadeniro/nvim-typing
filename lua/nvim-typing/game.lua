@@ -140,6 +140,8 @@ function M:on_key(key)
   end
   if self.state == "menu" then
     self:menu_key(key)
+  elseif self.state == "ready" then
+    self:ready_key(key)
   elseif self.state == "playing" then
     self:play_key(key)
   elseif self.state == "result" then
@@ -156,7 +158,8 @@ function M:menu_key(key)
   elseif key == "k" then
     self.selected = (self.selected - 2) % #self.sets + 1
   elseif key == " " or key == "\r" then
-    return self:begin_round()
+    -- ここでは開始せず、スタート待機画面へ移動する
+    return self:enter_ready()
   elseif key:match("^%d$") then
     local n = tonumber(key)
     if n >= 1 and n <= #self.sets then
@@ -168,6 +171,27 @@ function M:menu_key(key)
     return
   end
   self:render_menu()
+end
+
+-- タイプ決定 → スタート待機画面
+function M:enter_ready()
+  self.state = "ready"
+  if self.ui then
+    self.ui:render_ready(self.sets[self.selected])
+  end
+end
+
+-- 待機画面では Space で開始、Esc でメニューへ戻る
+function M:ready_key(key)
+  if key == "<C-c>" then
+    return self:close()
+  end
+  if key == "<Esc>" then
+    return self:to_menu()
+  end
+  if key == " " or key == "\r" then
+    return self:begin_round()
+  end
 end
 
 function M:begin_round()
