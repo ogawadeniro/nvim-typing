@@ -26,14 +26,14 @@ lazy.nvim の例:
 
 ```lua
 {
-  dir = "~/work/develop/nvim_plugin/nvim-typing",
-  cmd = "TypingGame",
-  config = function()
-    require("nvim-typing").setup({
-      time_limit = 60,
-      show_romaji_guide = true,
-    })
-  end,
+    dir = "~/work/develop/nvim_plugin/nvim-typing",
+    cmd = "TypingGame",
+    config = function()
+        require("nvim-typing").setup({
+            time_limit = 60,
+            show_romaji_guide = true,
+        })
+    end,
 }
 ```
 
@@ -68,31 +68,31 @@ lazy.nvim の例:
 
 ```lua
 require("nvim-typing").setup({
-  -- 制限時間（秒）
-  time_limit = 60,
+    -- 制限時間（秒）
+    time_limit = 60,
 
-  -- 連続成功ボーナス: { 連続成功数, 延長秒 }
-  -- デフォルトは 10→+1秒, 20→+2秒, 30→+3秒
-  -- 30に到達するとボーナス用カウントだけリセットされ、また10→+1秒から狙えるよ
-  -- コンボ表示と最大コンボはミスするまで伸び続ける
-  bonus = { { 10, 1 }, { 20, 2 }, { 30, 3 } },
+    -- 連続成功ボーナス: { 連続成功数, 延長秒 }
+    -- デフォルトは 10→+1秒, 20→+2秒, 30→+3秒
+    -- 30に到達するとボーナス用カウントだけリセットされ、また10→+1秒から狙えるよ
+    -- コンボ表示と最大コンボはミスするまで伸び続ける
+    bonus = { { 10, 1 }, { 20, 2 }, { 30, 3 } },
 
-  -- ローマ字ガイドの表示
-  show_romaji_guide = true,
+    -- ローマ字ガイドの表示
+    show_romaji_guide = true,
 
-  -- ミス時にお題の背景を赤くフラッシュするか / フラッシュ時間(ms)
-  miss_flash = true,
-  miss_flash_ms = 120,
+    -- ミス時にお題の背景を赤くフラッシュするか / フラッシュ時間(ms)
+    miss_flash = true,
+    miss_flash_ms = 120,
 
-  -- フローティングウィンドウ
-  window = {
-    width = 72,
-    height = 14,
-    border = "rounded",
-  },
+    -- フローティングウィンドウ
+    window = {
+        width = 72,
+        height = 14,
+        border = "rounded",
+    },
 
-  -- お題セットの追加・上書き（下記参照）
-  sets = {},
+    -- お題セットの追加・上書き（下記参照）
+    sets = {},
 })
 ```
 
@@ -104,13 +104,13 @@ require("nvim-typing").setup({
 ```lua
 -- lua/nvim-typing/sets/english.lua
 return {
-  id = "english",
-  label = "英語",
-  order = 10,       -- メニューの並び順
-  kind = "latin",   -- 1文字ずつ打つタイプ
-  prompts = {
-    "the quick brown fox jumps over the lazy dog",
-  },
+    id = "english",
+    label = "英語",
+    order = 10,       -- メニューの並び順
+    kind = "latin",   -- 1文字ずつ打つタイプ
+    prompts = {
+        "the quick brown fox jumps over the lazy dog",
+    },
 }
 ```
 
@@ -119,14 +119,14 @@ return {
 ```lua
 -- lua/nvim-typing/sets/japanese.lua
 return {
-  id = "japanese",
-  label = "日本語",
-  order = 20,
-  kind = "kana",
-  prompts = {
-    "きょうはいいてんきですね", -- 文字列だけなら表示＝読み
-    { display = "今日はいい天気ですね", reading = "きょうはいいてんきですね" },
-  },
+    id = "japanese",
+    label = "日本語",
+    order = 20,
+    kind = "kana",
+    prompts = {
+        "きょうはいいてんきですね", -- 文字列だけなら表示＝読み
+        { display = "今日はいい天気ですね", reading = "きょうはいいてんきですね" },
+    },
 }
 ```
 
@@ -134,15 +134,15 @@ return {
 
 ```lua
 require("nvim-typing").setup({
-  sets = {
-    {
-      id = "english",
-      label = "英語（マイお題）",
-      order = 10,
-      kind = "latin",
-      prompts = { "hello world" },
+    sets = {
+        {
+            id = "english",
+            label = "英語（マイお題）",
+            order = 10,
+            kind = "latin",
+            prompts = { "hello world" },
+        },
     },
-  },
 })
 ```
 
@@ -150,7 +150,7 @@ require("nvim-typing").setup({
 
 - `じゅ` は `ju` / `jyu` / `zyu` のどれでもOK
 - ただし「打ったキーの途中で別表記に化ける」ことはない
-  （`j` を打った後に `z` を押しても `zyu` にはならない）
+    （`j` を打った後に `z` を押しても `zyu` にはならない）
 - `し` = `shi` / `si`、`ち` = `chi` / `ti` / `ci`、`つ` = `tsu` / `tu`、`ふ` = `fu` / `hu`
 - `ん` は `n` / `nn` / `n'` / `xn`（後ろが母音・`y` のときは `nn` / `n'` / `xn`）
 - `っ` は次の子音を重ねる（`っか` = `kka`）か、`xtu` / `ltu` / `xtsu` / `ltsu` を前置（`xtuka` など）
