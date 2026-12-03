@@ -6,7 +6,12 @@ local function assert_ok(cond, msg)
 end
 
 local history_path = vim.fn.tempname() .. ".json"
-local cfg = require("nvim-typing.config").setup({ time_limit = 60, history_path = history_path })
+-- ボーナスの検証は間隔に依存するので、テスト内で明示しておく
+local cfg = require("nvim-typing.config").setup({
+    time_limit = 60,
+    history_path = history_path,
+    bonus = { { 10, 1 }, { 20, 2 }, { 30, 3 } },
+})
 local UI = require("nvim-typing.ui")
 
 -- 選択行ハイライトが付いている行のテキストを返す
