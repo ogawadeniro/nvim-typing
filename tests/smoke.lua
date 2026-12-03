@@ -311,11 +311,12 @@ end
 assert_ok(g10.menu[g10.selected].kind == "history", "history menu selected")
 g10:on_key(" ")
 assert_ok(g10.state == "history", "history screen opened")
-assert_ok(has_line(g10, "  [CPM]  打鍵数"), "cpm metric shown")
+assert_ok(has_line(g10, "  タイプ: [すべて]   [CPM]  打鍵数"), "type and cpm metric shown")
 local hist_help, hist_help_bg = bottom_help(g10)
-assert_ok(hist_help:find("Tab", 1, true) ~= nil, "history help is at the bottom")
+assert_ok(hist_help:find("フォーカス", 1, true) ~= nil, "history help is at the bottom")
 assert_ok(hist_help_bg, "history help has background")
-assert_ok(g10.graph_selected == 3, "latest record selected: " .. tostring(g10.graph_selected))
+assert_ok(g10.graph_selected == nil, "latest record selected by default")
+assert_ok(g10.graph_focus == "graph", "graph focused by default")
 assert_ok(g10.ui.height == window_height, "history window height matches menu")
 assert_ok(#g10.ui.graph_rows == 3, "history graph has 3 rows")
 assert_ok(
@@ -354,10 +355,32 @@ assert_ok(after_col == before_col - 1, "arrow moves left with selection")
 g10:on_key("<Right>")
 assert_ok(g10.graph_selected == 3, "right arrow moves back")
 
--- Tab で打鍵数グラフに切り替わる（選択位置は維持）
+-- Tab でフォーカスが タイプ → 表示指標 → グラフ と回る
 g10:on_key("<Tab>")
-assert_ok(has_line(g10, "   CPM  [打鍵数]"), "correct metric shown")
+assert_ok(g10.graph_focus == "type", "tab focuses type")
+g10:on_key("<Tab>")
+assert_ok(g10.graph_focus == "metric", "tab focuses metric")
+
+-- 指標にフォーカス中に h/l で打鍵数グラフに切り替わる（選択位置は維持）
+g10:on_key("l")
+assert_ok(has_line(g10, "  タイプ: [すべて]    CPM  [打鍵数]"), "correct metric shown")
 assert_ok(g10.graph_selected == 3, "selection kept across toggle")
+
+g10:on_key("<Tab>")
+assert_ok(g10.graph_focus == "graph", "tab returns to graph")
+g10:on_key("<Tab>")
+assert_ok(g10.graph_focus == "type", "tab cycles back to type")
+
+-- タイプにフォーカス中に h/l でタイプを切り替えられる
+-- 英語の記録はまだないので「記録なし」になるよ
+g10:on_key("l")
+assert_ok(g10.graph_type == "english", "type switched to english: " .. tostring(g10.graph_type))
+assert_ok(has_line(g10, "  まだ記録がないよ。1回遊んでみてね"), "empty type graph")
+
+-- すべてに戻すと全件のグラフに戻る
+g10:on_key("h")
+assert_ok(g10.graph_type == "all", "type switched back to all")
+assert_ok(has_line(g10, "  ゲーム記録（直近3回）"), "all records shown again")
 
 -- 選択中のグラフ文字が強調されている
 local current_mark = false
@@ -381,12 +404,14 @@ g11:on_key(" ")
 g11:finish()
 assert_ok(g11.state == "result", "result after finish")
 assert_ok(
-    has_line(g11, "  [Tab] 切替  [h/l] 移動  [Space] もう一度  [Esc] メニュー"),
+    has_line(g11, "  [Tab] フォーカス  [h/l] 変更  [Space] もう一度  [Esc] メニュー"),
     "result screen has graph controls"
 )
 local result_help, result_help_bg = bottom_help(g11)
 assert_ok(result_help:find("もう一度", 1, true) ~= nil, "result help is at the bottom")
 assert_ok(result_help_bg, "result help has background")
+assert_ok(g11.graph_type == "japanese", "result shows played type")
+assert_ok(has_line(g11, "  タイプ: [日本語]   [CPM]  打鍵数"), "result type label")
 assert_ok(g11.ui.height == window_height, "result window height matches menu")
 assert_ok(#g11.ui.graph_rows == 3, "result graph has 3 rows")
 assert_ok(
@@ -397,9 +422,10 @@ local result_cursor = vim.api.nvim_win_get_cursor(g11.ui.win)[1] - 1
 for _, row in ipairs(g11.ui.graph_rows) do
     assert_ok(result_cursor ~= row, "cursor not on result graph row")
 end
-local latest = g11.graph_selected
+local _, jp_records = g11:graph_view(g11.result_history)
+assert_ok(g11.graph_selected == nil, "result defaults to latest record")
 g11:on_key("h")
-assert_ok(g11.graph_selected == latest - 1, "h moves selection on result")
+assert_ok(g11.graph_selected == math.max(1, #jp_records - 1), "h moves selection on result")
 g11:close()
 
 -- runtimepath に同じプラグインが二重に入ってもお題セットが重複しない

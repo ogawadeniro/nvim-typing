@@ -54,12 +54,39 @@ vim.wait(200, function()
 end)
 assert_ok(game.state == "history", "space opens history")
 
+-- Tab でタイプ → 指標 → グラフのフォーカスが回る
 local before_metric = game.history_metric
+assert_ok(game.graph_focus == "graph", "graph focused first")
+
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Tab>", true, false, true), "x", false)
+vim.wait(200, function()
+    return game.graph_focus == "type"
+end)
+assert_ok(game.graph_focus == "type", "tab focuses type")
+
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Tab>", true, false, true), "x", false)
+vim.wait(200, function()
+    return game.graph_focus == "metric"
+end)
+assert_ok(game.graph_focus == "metric", "tab focuses metric")
+
+-- 指標にフォーカス中に l で CPM ⇔ 打鍵数を切り替える
+vim.api.nvim_feedkeys("l", "x", false)
 vim.wait(200, function()
     return game.history_metric ~= before_metric
 end)
-assert_ok(game.history_metric == "correct", "tab toggles graph metric")
+assert_ok(game.history_metric == "correct", "l toggles graph metric while focused")
+
+-- タイプにフォーカスを移して l でタイプを切り替える
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Tab>", true, false, true), "x", false)
+assert_ok(game.graph_focus == "graph", "tab returns to graph")
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Tab>", true, false, true), "x", false)
+assert_ok(game.graph_focus == "type", "tab focuses type again")
+vim.api.nvim_feedkeys("l", "x", false)
+vim.wait(200, function()
+    return game.graph_type ~= "all"
+end)
+assert_ok(game.graph_type ~= "all", "l changes type while focused")
 
 game:close()
 print("keys test: ok")

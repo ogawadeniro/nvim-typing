@@ -232,14 +232,23 @@ local function values_for(records, metric)
     return out
 end
 
--- グラフ切替の表示行を組み立てる
--- 返り値: 行テキスト, 選択中ラベルの開始/終了バイト位置
-local function metric_line(metric)
-    local prefix = "  "
+-- タイプと表示指標の選択行を組み立てる
+-- 返り値: 行テキスト, タイプ開始/終了バイト, 指標開始/終了バイト
+local function selector_line(metric, type_label)
+    local type_prefix = "  タイプ: "
+    local type_text = type_prefix .. "[" .. type_label .. "]"
+    local gap = "   "
+    local text, metric_start, metric_end
     if metric == "correct" then
-        return prefix .. " CPM  [打鍵数]", #prefix + #" CPM  ", #prefix + #" CPM  " + #"[打鍵数]"
+        text = type_text .. gap .. " CPM  [打鍵数]"
+        metric_start = #type_text + #gap + #" CPM  "
+        metric_end = metric_start + #"[打鍵数]"
+    else
+        text = type_text .. gap .. "[CPM]  打鍵数"
+        metric_start = #type_text + #gap
+        metric_end = metric_start + #"[CPM]"
     end
-    return prefix .. "[CPM]  打鍵数", #prefix, #prefix + #"[CPM]"
+    return text, #type_prefix, #type_text, metric_start, metric_end
 end
 
 -- 選択中（または最新）の記録から詳細2行を作る
@@ -271,15 +280,19 @@ end
 
 -- グラフ・統計・詳細を lines に追加する
 -- 返り値: セレクタ・グラフ・矢印の描画情報
-local function append_graph(lines, records, metric, selected, context)
-    local sel_text, sel_start, sel_end = metric_line(metric)
+local function append_graph(lines, records, metric, selected, context, opts)
+    opts = opts or {}
+    local type_label = opts.type_label or "すべて"
+    local sel_text, type_start, type_end, metric_start, metric_end = selector_line(metric, type_label)
     local selector_row = #lines
     lines[#lines + 1] = sel_text
 
     local info = {
         selector_row = selector_row,
-        selector_start = sel_start,
-        selector_end = sel_end,
+        type_start = type_start,
+        type_end = type_end,
+        metric_start = metric_start,
+        metric_end = metric_end,
         graph_rows = {},
         graph_marks = {},
     }
@@ -520,18 +533,50 @@ function M:update_header(state)
     vim.bo[self.buf].modifiable = false
 end
 
+-- グラフ画面の色付け（フォーカス中の項目を強調する）
+function M:_apply_graph_focus(info, focus)
+    self:_line_hl(info.selector_row, "NvimTypingHeader")
+
+    -- フォーカス中のタイプ／指標だけを選択色で強調する
+    if focus == "type" then
+        self:_mark(info.selector_row, info.type_start, info.type_end, "NvimTypingSelected")
+    elseif focus == "metric" then
+        self:_mark(info.selector_row, info.metric_start, info.metric_end, "NvimTypingSelected")
+    end
+
+    -- グラフ本体の色と、選択中の列・矢印を強調する
+    for _, row in ipairs(info.graph_rows) do
+        self:_line_hl(row, "NvimTypingDone")
+    end
+    for _, m in ipairs(info.graph_marks) do
+        self:_mark(m.row, m.start_col, m.end_col, "NvimTypingSelected", 5000)
+    end
+    if info.arrow_row then
+        -- グラフにフォーカス中は矢印も選択色にして、どこを操作中かわかるようにする
+        local group = focus == "graph" and "NvimTypingSelected" or "NvimTypingCurrent"
+        self:_mark(info.arrow_row, info.arrow_start, info.arrow_end, group, 5000)
+    end
+
+    self.graph_rows = info.graph_rows
+    self.graph_selector_row = info.selector_row
+end
+
 -- ゲーム記録画面
-function M:render_history(records, metric, selected)
+function M:render_history(records, metric, selected, opts)
+    opts = opts or {}
     local lines = {
         "",
         string.format("  ゲーム記録（直近%d回）", #records),
         "",
     }
 
-    local info = append_graph(lines, records, metric, selected, "history")
+    local graph_opts = {
+        type_label = opts.type_label or "すべて",
+    }
+    local info = append_graph(lines, records, metric, selected, opts.context or "history", graph_opts)
 
     -- ヘルプはウィンドウの最下行に置く
-    local help_row = append_help(lines, self.height, "  [Tab] 切替  [h/l] 移動  [Esc] メニュー")
+    local help_row = append_help(lines, self.height, "  [Tab] フォーカス  [h/l] 変更  [Esc] メニュー")
 
     self:_set(lines)
     if not self:valid() then
@@ -539,28 +584,14 @@ function M:render_history(records, metric, selected)
     end
     self:_line_hl(1, "NvimTypingTitle")
     self:_line_hl(help_row, "NvimTypingHelp")
-    self:_line_hl(info.selector_row, "NvimTypingHeader")
-    self:_mark(info.selector_row, info.selector_start, info.selector_end, "NvimTypingSelected")
-
-    -- グラフ本体の色と、選択中の列・矢印を強調する
-    for _, row in ipairs(info.graph_rows) do
-        self:_line_hl(row, "NvimTypingDone")
-    end
-    -- 選択中の列と、その列を指す矢印を強調する
-    for _, m in ipairs(info.graph_marks) do
-        self:_mark(m.row, m.start_col, m.end_col, "NvimTypingSelected", 5000)
-    end
-    if info.arrow_row then
-        self:_mark(info.arrow_row, info.arrow_start, info.arrow_end, "NvimTypingCurrent", 5000)
-    end
-    self.graph_rows = info.graph_rows
-    self.graph_selector_row = info.selector_row
+    self:_apply_graph_focus(info, opts.focus)
 
     -- 実カーソルはグラフの上に置かない
     self:_park_cursor()
 end
 
-function M:render_result(stats, records, metric, selected)
+function M:render_result(stats, records, metric, selected, opts)
+    opts = opts or {}
     local lines = {
         "",
         "  結果",
@@ -571,10 +602,14 @@ function M:render_result(stats, records, metric, selected)
         "",
     }
 
-    local info = append_graph(lines, records or {}, metric, selected, "result")
+    local graph_opts = {
+        type_label = opts.type_label or "すべて",
+    }
+    local info = append_graph(lines, records or {}, metric, selected, opts.context or "result", graph_opts)
 
     -- ヘルプはウィンドウの最下行に置く
-    local help_row = append_help(lines, self.height, "  [Tab] 切替  [h/l] 移動  [Space] もう一度  [Esc] メニュー")
+    local help_row =
+        append_help(lines, self.height, "  [Tab] フォーカス  [h/l] 変更  [Space] もう一度  [Esc] メニュー")
 
     self:_set(lines)
     if not self:valid() then
@@ -582,22 +617,7 @@ function M:render_result(stats, records, metric, selected)
     end
     self:_line_hl(1, "NvimTypingTitle")
     self:_line_hl(help_row, "NvimTypingHelp")
-    self:_line_hl(info.selector_row, "NvimTypingHeader")
-    self:_mark(info.selector_row, info.selector_start, info.selector_end, "NvimTypingSelected")
-
-    -- グラフ本体の色と、選択中の列・矢印を強調する
-    for _, row in ipairs(info.graph_rows) do
-        self:_line_hl(row, "NvimTypingDone")
-    end
-    -- 選択中の列と、その列を指す矢印を強調する
-    for _, m in ipairs(info.graph_marks) do
-        self:_mark(m.row, m.start_col, m.end_col, "NvimTypingSelected", 5000)
-    end
-    if info.arrow_row then
-        self:_mark(info.arrow_row, info.arrow_start, info.arrow_end, "NvimTypingCurrent", 5000)
-    end
-    self.graph_rows = info.graph_rows
-    self.graph_selector_row = info.selector_row
+    self:_apply_graph_focus(info, opts.focus)
 
     -- 実カーソルはグラフの上に置かない
     self:_park_cursor()

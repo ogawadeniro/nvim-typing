@@ -102,6 +102,77 @@ local function graph_delta(key)
     return nil
 end
 
+-- グラフのフォーカス順（タイプ → 表示指標 → グラフ）
+local FOCUS_ORDER = { "type", "metric", "graph" }
+
+-- Tab で次のフォーカスへ回す
+local function next_focus(focus)
+    for i, v in ipairs(FOCUS_ORDER) do
+        if v == focus then
+            return FOCUS_ORDER[i % #FOCUS_ORDER + 1]
+        end
+    end
+    return "graph"
+end
+
+-- タイプ選択肢（すべて＋設定済みのタイプ＋履歴にだけ残っているタイプ）を作る
+local function graph_types(sets, records)
+    local types = { { id = "all", label = "すべて" } }
+    local seen = { all = true }
+
+    for _, s in ipairs(sets or {}) do
+        if s.id and not seen[s.id] then
+            seen[s.id] = true
+            types[#types + 1] = { id = s.id, label = s.label or s.id }
+        end
+    end
+
+    -- 設定から消えたタイプの履歴も選べるようにする
+    for _, r in ipairs(records or {}) do
+        local id = r.set_id or r.label
+        if id and not seen[id] then
+            seen[id] = true
+            types[#types + 1] = { id = id, label = r.label or id }
+        end
+    end
+
+    return types
+end
+
+-- タイプIDに一致する履歴だけ返す（all は全件）
+local function filter_records(records, type_id)
+    if not type_id or type_id == "all" then
+        return records or {}
+    end
+    local out = {}
+    for _, r in ipairs(records or {}) do
+        if (r.set_id or r.label) == type_id then
+            out[#out + 1] = r
+        end
+    end
+    return out
+end
+
+-- タイプIDが選択肢の何番目かを返す（見つからなければ先頭）
+local function type_index(types, type_id)
+    for i, t in ipairs(types) do
+        if t.id == type_id then
+            return i
+        end
+    end
+    return 1
+end
+
+-- タイプIDに対応する表示名を返す
+local function type_label(types, type_id)
+    for _, t in ipairs(types) do
+        if t.id == type_id then
+            return t.label
+        end
+    end
+    return "すべて"
+end
+
 -- 外部API: 設定と初期タイプを受け取ってゲームを始める
 function M.start(cfg, initial_type)
     math.randomseed(os.time())
@@ -120,6 +191,9 @@ function M.start(cfg, initial_type)
     self.closed = false
     self.history_metric = "cpm"
     self.graph_selected = nil
+    -- グラフのフォーカス位置と、選択中のタイプ（all は全タイプ）
+    self.graph_focus = "graph"
+    self.graph_type = "all"
 
     if initial_type then
         for i, s in ipairs(sets) do
@@ -184,6 +258,7 @@ function M:to_menu()
     self.current = nil
     self.matcher = nil
     self.graph_selected = nil
+    self.graph_focus = "graph"
     self:render_menu()
 end
 
@@ -264,17 +339,73 @@ end
 function M:open_history()
     self.state = "history"
     self.history = History.load(self.cfg)
-    self.graph_selected = #self.history > 0 and #self.history or nil
+    self.graph_type = "all"
+    self.graph_focus = "graph"
+    self.graph_selected = nil
     self:render_history()
+end
+
+-- 選択中タイプの選択肢と、絞り込んだ履歴を返す
+-- タイプが消えていた場合は「すべて」に戻すよ
+function M:graph_view(records)
+    local types = graph_types(self.sets, records)
+    local idx = type_index(types, self.graph_type)
+    self.graph_type = types[idx].id
+    return types, filter_records(records, self.graph_type)
 end
 
 function M:render_history()
     if self.ui then
-        self.ui:render_history(self.history or {}, self.history_metric, self.graph_selected)
+        local types, records = self:graph_view(self.history or {})
+        self.ui:render_history(records, self.history_metric, self.graph_selected, {
+            type_label = type_label(types, self.graph_type),
+            focus = self.graph_focus,
+            context = "history",
+        })
     end
 end
 
--- 履歴画面のキー操作（Tabでグラフ切替、h/lでカーソル移動）
+-- グラフ画面共通のキー操作
+-- Tab でフォーカスを回し、h/l でフォーカス中の項目を変更するよ
+function M:graph_key(key, records, rerender)
+    if key == "<Tab>" then
+        self.graph_focus = next_focus(self.graph_focus)
+        return rerender()
+    end
+
+    local delta = graph_delta(key)
+    if not delta then
+        return
+    end
+
+    if self.graph_focus == "type" then
+        local types = graph_types(self.sets, records)
+        local idx = type_index(types, self.graph_type)
+        idx = (idx - 1 + delta) % #types + 1
+        self.graph_type = types[idx].id
+        -- タイプを変えたら、そのタイプの最新記録を選び直す
+        self.graph_selected = nil
+        return rerender()
+    end
+
+    if self.graph_focus == "metric" then
+        -- 指標は2つだけなので、h/l のどちらでも切り替わるよ
+        self.history_metric = toggle_metric(self.history_metric)
+        return rerender()
+    end
+
+    local list = filter_records(records, self.graph_type)
+    if #list > 0 then
+        local n = #list
+        local idx = math.max(1, math.min(n, (self.graph_selected or n) + delta))
+        if idx ~= self.graph_selected then
+            self.graph_selected = idx
+            rerender()
+        end
+    end
+end
+
+-- 履歴画面のキー操作
 function M:history_key(key)
     if key == "<C-c>" or key == "q" then
         return self:close()
@@ -282,20 +413,9 @@ function M:history_key(key)
     if key == "<Esc>" then
         return self:to_menu()
     end
-    if key == "<Tab>" then
-        self.history_metric = toggle_metric(self.history_metric)
-        return self:render_history()
-    end
-
-    local delta = graph_delta(key)
-    if delta and self.history and #self.history > 0 then
-        local n = #self.history
-        local idx = math.max(1, math.min(n, (self.graph_selected or n) + delta))
-        if idx ~= self.graph_selected then
-            self.graph_selected = idx
-            self:render_history()
-        end
-    end
+    self:graph_key(key, self.history, function()
+        self:render_history()
+    end)
 end
 
 function M:begin_round()
@@ -462,13 +582,24 @@ function M:finish()
         duration = math.floor(elapsed * 10 + 0.5) / 10,
     }
     self.result_history = History.append(record, self.cfg)
-    self.graph_selected = #self.result_history > 0 and #self.result_history or nil
+    -- 結果画面では遊んだタイプのグラフを最初に表示するよ
+    self.graph_type = self.set and self.set.id or "all"
+    self.graph_focus = "graph"
+    self.graph_selected = nil
     self:render_result()
 end
 
 function M:render_result()
     if self.ui then
-        self.ui:render_result(self.stats, self.result_history or {}, self.history_metric, self.graph_selected)
+        local types, records = self:graph_view(self.result_history or {})
+        -- 「今回」表示は、遊んだタイプ（またはすべて）を見ているときだけにする
+        local played = self.set and self.set.id or "all"
+        local context = (self.graph_type == "all" or self.graph_type == played) and "result" or "history"
+        self.ui:render_result(self.stats, records, self.history_metric, self.graph_selected, {
+            type_label = type_label(types, self.graph_type),
+            focus = self.graph_focus,
+            context = context,
+        })
     end
 end
 
@@ -482,20 +613,9 @@ function M:result_key(key)
     if key == " " or key == "\r" then
         return self:begin_round()
     end
-    if key == "<Tab>" then
-        self.history_metric = toggle_metric(self.history_metric)
-        return self:render_result()
-    end
-
-    local delta = graph_delta(key)
-    if delta and self.result_history and #self.result_history > 0 then
-        local n = #self.result_history
-        local idx = math.max(1, math.min(n, (self.graph_selected or n) + delta))
-        if idx ~= self.graph_selected then
-            self.graph_selected = idx
-            self:render_result()
-        end
-    end
+    self:graph_key(key, self.result_history, function()
+        self:render_result()
+    end)
 end
 
 return M
