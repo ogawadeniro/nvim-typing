@@ -13,6 +13,10 @@ local defaults = {
     -- ミス時にお題の背景を赤くフラッシュするか / フラッシュ時間(ms)
     miss_flash = true,
     miss_flash_ms = 120,
+    -- リザルト履歴の保存件数（画面には直近この件数を出すよ）
+    history_size = 50,
+    -- 履歴の保存先（nil なら stdpath("data")/nvim-typing/history.json）
+    history_path = nil,
     -- フローティングウィンドウ
     window = {
         width = 72,
