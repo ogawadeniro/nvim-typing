@@ -6,7 +6,9 @@ local function assert_ok(cond, msg)
     end
 end
 
-local game = require("nvim-typing.game").start(require("nvim-typing.config").get(), "command")
+-- 履歴は一時ファイルに逃がして実データを汚さないようにする
+local cfg = require("nvim-typing.config").setup({ history_path = vim.fn.tempname() .. ".json" })
+local game = require("nvim-typing.game").start(cfg, "command")
 assert_ok(game.state == "menu", "menu")
 
 -- スペースで待機画面へ、もう一度スペースで開始
@@ -36,6 +38,28 @@ vim.wait(200, function()
     return game.state == "menu"
 end)
 assert_ok(game.state == "menu", "esc returns to menu")
+
+-- ゲーム記録を開いて Tab でグラフを切り替える（キーマップ経由）
+local j = 0
+while game.menu[game.selected].kind ~= "history" and j < #game.menu do
+    vim.api.nvim_feedkeys("j", "x", false)
+    vim.wait(50)
+    j = j + 1
+end
+assert_ok(game.menu[game.selected].kind == "history", "history menu reachable")
+
+vim.api.nvim_feedkeys(" ", "x", false)
+vim.wait(200, function()
+    return game.state == "history"
+end)
+assert_ok(game.state == "history", "space opens history")
+
+local before_metric = game.history_metric
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Tab>", true, false, true), "x", false)
+vim.wait(200, function()
+    return game.history_metric ~= before_metric
+end)
+assert_ok(game.history_metric == "correct", "tab toggles graph metric")
 
 game:close()
 print("keys test: ok")
