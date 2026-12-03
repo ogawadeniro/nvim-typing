@@ -6,6 +6,7 @@ local Session = require("nvim-typing.session")
 local Segment = require("nvim-typing.romaji.segment")
 local Matcher = require("nvim-typing.romaji.matcher")
 local Sets = require("nvim-typing.sets")
+local History = require("nvim-typing.history")
 
 local M = {}
 M.__index = M
@@ -71,6 +72,36 @@ end
 
 -- 現在セグメントの候補表示はUI側で組み立てる（打鍵済みprefixを色分けするため）
 
+-- メニュー項目（タイプ一覧＋ゲーム記録）を組み立てる
+local function build_menu(sets, cfg)
+    local items = {}
+    for _, s in ipairs(sets) do
+        items[#items + 1] = { kind = "set", set = s, label = s.label }
+    end
+    local size = (cfg and cfg.history_size) or 50
+    items[#items + 1] = { kind = "history", label = string.format("ゲーム記録（直近%d回）", size) }
+    return items
+end
+
+-- グラフの表示指標を切り替える
+local function toggle_metric(metric)
+    if metric == "cpm" then
+        return "correct"
+    end
+    return "cpm"
+end
+
+-- グラフのカーソル移動キー（h/l と ←/→）
+local function graph_delta(key)
+    if key == "h" or key == "<Left>" then
+        return -1
+    end
+    if key == "l" or key == "<Right>" then
+        return 1
+    end
+    return nil
+end
+
 -- 外部API: 設定と初期タイプを受け取ってゲームを始める
 function M.start(cfg, initial_type)
     math.randomseed(os.time())
@@ -83,9 +114,12 @@ function M.start(cfg, initial_type)
     local self = setmetatable({}, M)
     self.cfg = cfg
     self.sets = sets
+    self.menu = build_menu(sets, cfg)
     self.state = "menu"
     self.selected = 1
     self.closed = false
+    self.history_metric = "cpm"
+    self.graph_selected = nil
 
     if initial_type then
         for i, s in ipairs(sets) do
@@ -149,12 +183,13 @@ function M:to_menu()
     self.session = nil
     self.current = nil
     self.matcher = nil
+    self.graph_selected = nil
     self:render_menu()
 end
 
 function M:render_menu()
     if self.ui then
-        self.ui:render_menu(self.sets, self.selected)
+        self.ui:render_menu(self.menu, self.selected)
     end
 end
 
@@ -168,6 +203,8 @@ function M:on_key(key)
         self:ready_key(key)
     elseif self.state == "playing" then
         self:play_key(key)
+    elseif self.state == "history" then
+        self:history_key(key)
     elseif self.state == "result" then
         self:result_key(key)
     end
@@ -178,10 +215,14 @@ function M:menu_key(key)
         return self:close()
     end
     if key == "j" then
-        self.selected = self.selected % #self.sets + 1
+        self.selected = self.selected % #self.menu + 1
     elseif key == "k" then
-        self.selected = (self.selected - 2) % #self.sets + 1
+        self.selected = (self.selected - 2) % #self.menu + 1
     elseif key == " " or key == "\r" then
+        local item = self.menu[self.selected]
+        if item and item.kind == "history" then
+            return self:open_history()
+        end
         -- ここでは開始せず、スタート待機画面へ移動する
         return self:enter_ready()
     elseif key:match("^%d$") then
@@ -200,8 +241,9 @@ end
 -- タイプ決定 → スタート待機画面
 function M:enter_ready()
     self.state = "ready"
-    if self.ui then
-        self.ui:render_ready(self.sets[self.selected])
+    local item = self.menu[self.selected]
+    if self.ui and item and item.set then
+        self.ui:render_ready(item.set)
     end
 end
 
@@ -218,8 +260,50 @@ function M:ready_key(key)
     end
 end
 
+-- ゲーム記録画面を開く
+function M:open_history()
+    self.state = "history"
+    self.history = History.load(self.cfg)
+    self.graph_selected = #self.history > 0 and #self.history or nil
+    self:render_history()
+end
+
+function M:render_history()
+    if self.ui then
+        self.ui:render_history(self.history or {}, self.history_metric, self.graph_selected)
+    end
+end
+
+-- 履歴画面のキー操作（Tabでグラフ切替、h/lでカーソル移動）
+function M:history_key(key)
+    if key == "<C-c>" or key == "q" then
+        return self:close()
+    end
+    if key == "<Esc>" then
+        return self:to_menu()
+    end
+    if key == "<Tab>" then
+        self.history_metric = toggle_metric(self.history_metric)
+        return self:render_history()
+    end
+
+    local delta = graph_delta(key)
+    if delta and self.history and #self.history > 0 then
+        local n = #self.history
+        local idx = math.max(1, math.min(n, (self.graph_selected or n) + delta))
+        if idx ~= self.graph_selected then
+            self.graph_selected = idx
+            self:render_history()
+        end
+    end
+end
+
 function M:begin_round()
-    self.set = self.sets[self.selected]
+    local item = self.menu[self.selected]
+    if not item or not item.set then
+        return
+    end
+    self.set = item.set
     self.queue = shuffle(self.set.prompts)
     self.session = Session.new(self.cfg.bonus)
     self.state = "playing"
@@ -365,8 +449,26 @@ function M:finish()
         max_combo = s.max_combo,
     }
 
+    -- 今回の結果を履歴に追記して、グラフ用の履歴を保持する
+    local record = {
+        at = os.time(),
+        set_id = self.set and self.set.id or "",
+        label = self.set and self.set.label or "",
+        correct = self.stats.correct,
+        miss = self.stats.miss,
+        accuracy = self.stats.accuracy,
+        cpm = self.stats.cpm,
+        max_combo = self.stats.max_combo,
+        duration = math.floor(elapsed * 10 + 0.5) / 10,
+    }
+    self.result_history = History.append(record, self.cfg)
+    self.graph_selected = #self.result_history > 0 and #self.result_history or nil
+    self:render_result()
+end
+
+function M:render_result()
     if self.ui then
-        self.ui:render_result(self.stats)
+        self.ui:render_result(self.stats, self.result_history or {}, self.history_metric, self.graph_selected)
     end
 end
 
@@ -379,6 +481,20 @@ function M:result_key(key)
     end
     if key == " " or key == "\r" then
         return self:begin_round()
+    end
+    if key == "<Tab>" then
+        self.history_metric = toggle_metric(self.history_metric)
+        return self:render_result()
+    end
+
+    local delta = graph_delta(key)
+    if delta and self.result_history and #self.result_history > 0 then
+        local n = #self.result_history
+        local idx = math.max(1, math.min(n, (self.graph_selected or n) + delta))
+        if idx ~= self.graph_selected then
+            self.graph_selected = idx
+            self:render_result()
+        end
     end
 end
 

@@ -5,7 +5,13 @@ local function assert_ok(cond, msg)
     end
 end
 
-local cfg = require("nvim-typing.config").setup({ time_limit = 60 })
+local history_path = vim.fn.tempname() .. ".json"
+-- ボーナスの検証は間隔に依存するので、テスト内で明示しておく
+local cfg = require("nvim-typing.config").setup({
+    time_limit = 60,
+    history_path = history_path,
+    bonus = { { 10, 1 }, { 20, 2 }, { 30, 3 } },
+})
 local UI = require("nvim-typing.ui")
 
 -- 選択行ハイライトが付いている行のテキストを返す
@@ -22,6 +28,8 @@ end
 -- 日本語モードで開始
 local game = require("nvim-typing.game").start(cfg, "japanese")
 assert_ok(game ~= nil, "game start")
+local window_height = game.ui.height
+assert_ok(window_height >= 17, "window tall enough: " .. window_height)
 assert_ok(game.state == "menu", "menu state")
 assert_ok(game.selected == 2, "japanese selected")
 assert_ok(
@@ -121,6 +129,16 @@ local Matcher = require("nvim-typing.romaji.matcher")
 local function has_line(g, text)
     for _, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
         if line == text then
+            return true
+        end
+    end
+    return false
+end
+
+-- バッファに部分一致する行があるか
+local function has_text(g, text)
+    for _, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
+        if line:find(text, 1, true) then
             return true
         end
     end
@@ -232,6 +250,117 @@ assert_ok(
     "window background unchanged after flash"
 )
 g9:close()
+
+-- ゲーム終了時に履歴が保存されている
+local History = require("nvim-typing.history")
+local saved = History.load(cfg)
+assert_ok(#saved >= 1, "history saved on finish")
+assert_ok(saved[#saved].label == "日本語", "saved label: " .. tostring(saved[#saved].label))
+
+-- 比較用の記録を2件追加しておく（グラフの移動確認用）
+History.append({
+    at = os.time() - 3600,
+    label = "テストA",
+    correct = 10,
+    miss = 0,
+    accuracy = 100,
+    cpm = 11,
+    max_combo = 5,
+}, cfg)
+History.append({
+    at = os.time() - 1800,
+    label = "テストB",
+    correct = 20,
+    miss = 1,
+    accuracy = 95,
+    cpm = 22,
+    max_combo = 8,
+}, cfg)
+
+-- メニューからゲーム記録を開ける
+local g10 = require("nvim-typing.game").start(cfg)
+for _ = 1, #g10.menu - 1 do
+    g10:on_key("j")
+end
+assert_ok(g10.menu[g10.selected].kind == "history", "history menu selected")
+g10:on_key(" ")
+assert_ok(g10.state == "history", "history screen opened")
+assert_ok(has_line(g10, "  グラフ: [CPM]  打鍵数"), "cpm metric shown")
+assert_ok(g10.graph_selected == 3, "latest record selected: " .. tostring(g10.graph_selected))
+assert_ok(g10.ui.height == window_height, "history window height matches menu")
+assert_ok(#g10.ui.graph_rows == 3, "history graph has 3 rows")
+
+-- 実カーソルがグラフ行に置かれていない
+local cursor_row = vim.api.nvim_win_get_cursor(g10.ui.win)[1] - 1
+for _, row in ipairs(g10.ui.graph_rows) do
+    assert_ok(cursor_row ~= row, "cursor not on graph row")
+end
+assert_ok(has_text(g10, "↑"), "graph has selection arrow")
+
+-- 最新の記録の詳細が出ている
+assert_ok(has_line(g10, "  CPM 22  正解 20  ミス 1  正確率 95.0%  最大コンボ 8"), "latest detail")
+
+-- h / ← で1つ前の記録へ移動し、詳細が切り替わる
+local function arrow_col(g)
+    for i, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
+        local s = line:find("↑", 1, true)
+        if s then
+            return i - 1, s - 1
+        end
+    end
+end
+
+local before_row, before_col = arrow_col(g10)
+g10:on_key("h")
+assert_ok(g10.graph_selected == 2, "h moves selection")
+assert_ok(has_line(g10, "  CPM 11  正解 10  ミス 0  正確率 100.0%  最大コンボ 5"), "detail follows selection")
+assert_ok(has_text(g10, "テストA  1回前"), "previous record detail")
+local after_row, after_col = arrow_col(g10)
+assert_ok(after_row == before_row, "arrow stays on same row")
+assert_ok(after_col == before_col - 1, "arrow moves left with selection")
+g10:on_key("<Right>")
+assert_ok(g10.graph_selected == 3, "right arrow moves back")
+
+-- Tab で打鍵数グラフに切り替わる（選択位置は維持）
+g10:on_key("<Tab>")
+assert_ok(has_line(g10, "  グラフ:  CPM  [打鍵数]"), "correct metric shown")
+assert_ok(g10.graph_selected == 3, "selection kept across toggle")
+
+-- 選択中のグラフ文字が強調されている
+local current_mark = false
+for _, m in ipairs(
+    vim.api.nvim_buf_get_extmarks(g10.ui.buf, UI.ns, 0, -1, { details = true })
+) do
+    if m[4] and m[4].hl_group == "NvimTypingCurrent" then
+        current_mark = true
+    end
+end
+assert_ok(current_mark, "selected graph char highlighted")
+
+g10:on_key("<Esc>")
+assert_ok(g10.state == "menu", "esc returns to menu from history")
+g10:close()
+
+-- 結果画面にもグラフとカーソル移動がある
+local g11 = require("nvim-typing.game").start(cfg, "japanese")
+g11:on_key(" ")
+g11:on_key(" ")
+g11:finish()
+assert_ok(g11.state == "result", "result after finish")
+assert_ok(
+    has_line(g11, "  [Tab] 切替  [h/l] 移動  [Space] もう一度  [Esc] メニュー"),
+    "result screen has graph controls"
+)
+assert_ok(g11.ui.height == window_height, "result window height matches menu")
+assert_ok(#g11.ui.graph_rows == 3, "result graph has 3 rows")
+local result_cursor = vim.api.nvim_win_get_cursor(g11.ui.win)[1] - 1
+for _, row in ipairs(g11.ui.graph_rows) do
+    assert_ok(result_cursor ~= row, "cursor not on result graph row")
+end
+local latest = g11.graph_selected
+g11:on_key("h")
+assert_ok(g11.graph_selected == latest - 1, "h moves selection on result")
+g11:close()
 
 -- runtimepath に同じプラグインが二重に入ってもお題セットが重複しない
 local cwd = vim.fn.getcwd()

@@ -34,6 +34,17 @@ function M.attach(buf, on_key)
     vim.keymap.set("n", "<C-c>", function()
         on_key("<C-c>")
     end, opts)
+
+    -- 履歴・結果画面のグラフ操作用
+    vim.keymap.set("n", "<Tab>", function()
+        on_key("<Tab>")
+    end, opts)
+    vim.keymap.set("n", "<Left>", function()
+        on_key("<Left>")
+    end, opts)
+    vim.keymap.set("n", "<Right>", function()
+        on_key("<Right>")
+    end, opts)
 end
 
 return M
