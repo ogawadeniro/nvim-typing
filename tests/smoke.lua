@@ -25,6 +25,21 @@ local function highlighted_line(game)
     return nil
 end
 
+-- 最下行のヘルプ行テキストと、背景ハイライトが付いているかを返す
+local function bottom_help(game)
+    local row = game.ui.height - 1
+    local line = vim.api.nvim_buf_get_lines(game.ui.buf, row, row + 1, false)[1] or ""
+    local has_bg = false
+    for _, m in ipairs(
+        vim.api.nvim_buf_get_extmarks(game.ui.buf, UI.ns, { row, 0 }, { row, -1 }, { details = true })
+    ) do
+        if m[4] and m[4].line_hl_group == "NvimTypingHelp" then
+            has_bg = true
+        end
+    end
+    return line, has_bg
+end
+
 -- 日本語モードで開始
 local game = require("nvim-typing.game").start(cfg, "japanese")
 assert_ok(game ~= nil, "game start")
@@ -37,12 +52,23 @@ assert_ok(
     "menu highlight matches selection: " .. tostring(highlighted_line(game))
 )
 
+local menu_help, menu_help_bg = bottom_help(game)
+assert_ok(menu_help:find("j/k", 1, true) ~= nil, "menu help is at the bottom")
+assert_ok(menu_help_bg, "menu help has background")
+
 game:on_key(" ")
 assert_ok(game.state == "ready", "ready state")
+local ready_help, ready_help_bg = bottom_help(game)
+assert_ok(ready_help:find("スタート", 1, true) ~= nil, "ready help is at the bottom")
+assert_ok(ready_help_bg, "ready help has background")
+
 game:on_key(" ")
 assert_ok(game.state == "playing", "playing state")
 assert_ok(game.current ~= nil, "prompt loaded")
 assert_ok(game.matcher ~= nil, "matcher loaded")
+local play_help, play_help_bg = bottom_help(game)
+assert_ok(play_help:find("やめる", 1, true) ~= nil, "play help is at the bottom")
+assert_ok(play_help_bg, "play help has background")
 
 -- ガイド（代表表記）をなぞって何問かクリアする
 local guard = 0
@@ -286,6 +312,9 @@ assert_ok(g10.menu[g10.selected].kind == "history", "history menu selected")
 g10:on_key(" ")
 assert_ok(g10.state == "history", "history screen opened")
 assert_ok(has_line(g10, "  グラフ: [CPM]  打鍵数"), "cpm metric shown")
+local hist_help, hist_help_bg = bottom_help(g10)
+assert_ok(hist_help:find("Tab", 1, true) ~= nil, "history help is at the bottom")
+assert_ok(hist_help_bg, "history help has background")
 assert_ok(g10.graph_selected == 3, "latest record selected: " .. tostring(g10.graph_selected))
 assert_ok(g10.ui.height == window_height, "history window height matches menu")
 assert_ok(#g10.ui.graph_rows == 3, "history graph has 3 rows")
@@ -351,6 +380,9 @@ assert_ok(
     has_line(g11, "  [Tab] 切替  [h/l] 移動  [Space] もう一度  [Esc] メニュー"),
     "result screen has graph controls"
 )
+local result_help, result_help_bg = bottom_help(g11)
+assert_ok(result_help:find("もう一度", 1, true) ~= nil, "result help is at the bottom")
+assert_ok(result_help_bg, "result help has background")
 assert_ok(g11.ui.height == window_height, "result window height matches menu")
 assert_ok(#g11.ui.graph_rows == 3, "result graph has 3 rows")
 local result_cursor = vim.api.nvim_win_get_cursor(g11.ui.win)[1] - 1

@@ -21,6 +21,8 @@ local function setup_highlights()
     hl("NvimTypingSelected", { link = "Visual" })
     hl("NvimTypingHint", { link = "Comment" })
     hl("NvimTypingTitle", { link = "Title" })
+    -- 画面最下部のヘルプ行（背景色付き）
+    hl("NvimTypingHelp", { link = "CursorLine" })
     -- ミス時にお題の背景を赤くフラッシュさせる
     hl("NvimTypingMissFlash", { bg = "#a02020", ctermbg = 124 })
 end
@@ -78,6 +80,15 @@ local function longest_prefix(variant, partials)
         end
     end
     return best
+end
+
+-- ヘルプ行をウィンドウの本当の最下行に置く（足りない分は空行で埋める）
+local function append_help(lines, height, text)
+    while #lines < height - 1 do
+        lines[#lines + 1] = ""
+    end
+    lines[#lines + 1] = text
+    return #lines - 1
 end
 
 function M.new(cfg)
@@ -336,14 +347,15 @@ function M:render_menu(items, selected)
         lines[#lines + 1] = "    " .. item.label
     end
 
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = "  [j/k] 選択    [Space] 決定    [Esc] 終了"
+    -- ヘルプはウィンドウの最下行に置く
+    local help_row = append_help(lines, self.height, "  [j/k] 選択    [Space] 決定    [Esc] 終了")
 
     self:_set(lines)
     if not self:valid() then
         return
     end
     self:_line_hl(1, "NvimTypingTitle")
+    self:_line_hl(help_row, "NvimTypingHelp")
     if item_rows[selected] then
         self:_line_hl(item_rows[selected], "NvimTypingSelected")
     end
@@ -357,12 +369,14 @@ function M:render_ready(set)
         "",
         "  タイプ: " .. set.label,
         "",
-        "  [Space] スタート",
-        "  [Esc] メニューに戻る",
     }
+
+    local help_row = append_help(lines, self.height, "  [Space] スタート    [Esc] メニューに戻る")
+
     self:_set(lines)
     if self:valid() then
         self:_line_hl(1, "NvimTypingTitle")
+        self:_line_hl(help_row, "NvimTypingHelp")
     end
 end
 
@@ -402,8 +416,8 @@ function M:render_play(state)
         lines[#lines + 1] = "  " .. state.current_text .. " → " .. table.concat(state.current_variants, " / ")
     end
 
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = "  [Esc] やめる"
+    -- ヘルプはウィンドウの最下行に置く
+    local help_row = append_help(lines, self.height, "  [Esc] やめる")
 
     self:_set(lines)
     if not self:valid() then
@@ -411,6 +425,7 @@ function M:render_play(state)
     end
 
     self:_line_hl(0, "NvimTypingHeader")
+    self:_line_hl(help_row, "NvimTypingHelp")
     -- バーは塗りつぶし部分=緑、残り=グレー
     if bonus_row then
         self:_mark(bonus_row, bonus_start, bonus_start + bonus_fill, "NvimTypingDone")
@@ -512,14 +527,15 @@ function M:render_history(records, metric, selected)
 
     local info = append_graph(lines, records, metric, selected, "history")
 
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = "  [Tab] 切替  [h/l] 移動  [Esc] メニュー"
+    -- ヘルプはウィンドウの最下行に置く
+    local help_row = append_help(lines, self.height, "  [Tab] 切替  [h/l] 移動  [Esc] メニュー")
 
     self:_set(lines)
     if not self:valid() then
         return
     end
     self:_line_hl(1, "NvimTypingTitle")
+    self:_line_hl(help_row, "NvimTypingHelp")
     self:_line_hl(info.selector_row, "NvimTypingHeader")
     self:_mark(info.selector_row, info.selector_start, info.selector_end, "NvimTypingSelected")
 
@@ -553,13 +569,15 @@ function M:render_result(stats, records, metric, selected)
 
     local info = append_graph(lines, records or {}, metric, selected, "result")
 
-    lines[#lines + 1] = "  [Tab] 切替  [h/l] 移動  [Space] もう一度  [Esc] メニュー"
+    -- ヘルプはウィンドウの最下行に置く
+    local help_row = append_help(lines, self.height, "  [Tab] 切替  [h/l] 移動  [Space] もう一度  [Esc] メニュー")
 
     self:_set(lines)
     if not self:valid() then
         return
     end
     self:_line_hl(1, "NvimTypingTitle")
+    self:_line_hl(help_row, "NvimTypingHelp")
     self:_line_hl(info.selector_row, "NvimTypingHeader")
     self:_mark(info.selector_row, info.selector_start, info.selector_end, "NvimTypingSelected")
 
