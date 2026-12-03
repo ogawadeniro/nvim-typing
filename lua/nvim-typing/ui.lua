@@ -30,8 +30,8 @@ end
 -- グラフの縦の行数（1行8段階 × 3行 = 24段階）
 local GRAPH_ROWS = 3
 -- 3行グラフ＋詳細＋操作説明が収まる最小の高さ
--- 結果画面がいちばん高くて17行になるよ
-local MIN_HEIGHT = 17
+-- 結果画面がいちばん高くて18行になるよ
+local MIN_HEIGHT = 18
 -- グラフ画面では実カーソルを先頭の空白行へ退避する（0始まり）
 local CURSOR_PARK_ROW = 0
 
@@ -235,7 +235,7 @@ end
 -- グラフ切替の表示行を組み立てる
 -- 返り値: 行テキスト, 選択中ラベルの開始/終了バイト位置
 local function metric_line(metric)
-    local prefix = "  グラフ: "
+    local prefix = "  "
     if metric == "correct" then
         return prefix .. " CPM  [打鍵数]", #prefix + #" CPM  ", #prefix + #" CPM  " + #"[打鍵数]"
     end
@@ -289,6 +289,9 @@ local function append_graph(lines, records, metric, selected, context)
         lines[#lines + 1] = "  まだ記録がないよ。1回遊んでみてね"
         return info
     end
+
+    -- グラフの上に1行空ける
+    lines[#lines + 1] = ""
 
     local index = math.max(1, math.min(#records, selected or #records))
     local values = values_for(records, metric)
@@ -551,6 +554,7 @@ function M:render_history(records, metric, selected)
         self:_mark(info.arrow_row, info.arrow_start, info.arrow_end, "NvimTypingCurrent", 5000)
     end
     self.graph_rows = info.graph_rows
+    self.graph_selector_row = info.selector_row
 
     -- 実カーソルはグラフの上に置かない
     self:_park_cursor()
@@ -593,6 +597,7 @@ function M:render_result(stats, records, metric, selected)
         self:_mark(info.arrow_row, info.arrow_start, info.arrow_end, "NvimTypingCurrent", 5000)
     end
     self.graph_rows = info.graph_rows
+    self.graph_selector_row = info.selector_row
 
     -- 実カーソルはグラフの上に置かない
     self:_park_cursor()

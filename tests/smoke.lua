@@ -311,13 +311,17 @@ end
 assert_ok(g10.menu[g10.selected].kind == "history", "history menu selected")
 g10:on_key(" ")
 assert_ok(g10.state == "history", "history screen opened")
-assert_ok(has_line(g10, "  グラフ: [CPM]  打鍵数"), "cpm metric shown")
+assert_ok(has_line(g10, "  [CPM]  打鍵数"), "cpm metric shown")
 local hist_help, hist_help_bg = bottom_help(g10)
 assert_ok(hist_help:find("Tab", 1, true) ~= nil, "history help is at the bottom")
 assert_ok(hist_help_bg, "history help has background")
 assert_ok(g10.graph_selected == 3, "latest record selected: " .. tostring(g10.graph_selected))
 assert_ok(g10.ui.height == window_height, "history window height matches menu")
 assert_ok(#g10.ui.graph_rows == 3, "history graph has 3 rows")
+assert_ok(
+    g10.ui.graph_rows[1] == g10.ui.graph_selector_row + 2,
+    "history graph has a blank line above it"
+)
 
 -- 実カーソルがグラフ行に置かれていない
 local cursor_row = vim.api.nvim_win_get_cursor(g10.ui.win)[1] - 1
@@ -352,7 +356,7 @@ assert_ok(g10.graph_selected == 3, "right arrow moves back")
 
 -- Tab で打鍵数グラフに切り替わる（選択位置は維持）
 g10:on_key("<Tab>")
-assert_ok(has_line(g10, "  グラフ:  CPM  [打鍵数]"), "correct metric shown")
+assert_ok(has_line(g10, "   CPM  [打鍵数]"), "correct metric shown")
 assert_ok(g10.graph_selected == 3, "selection kept across toggle")
 
 -- 選択中のグラフ文字が強調されている
@@ -385,6 +389,10 @@ assert_ok(result_help:find("もう一度", 1, true) ~= nil, "result help is at t
 assert_ok(result_help_bg, "result help has background")
 assert_ok(g11.ui.height == window_height, "result window height matches menu")
 assert_ok(#g11.ui.graph_rows == 3, "result graph has 3 rows")
+assert_ok(
+    g11.ui.graph_rows[1] == g11.ui.graph_selector_row + 2,
+    "result graph has a blank line above it"
+)
 local result_cursor = vim.api.nvim_win_get_cursor(g11.ui.win)[1] - 1
 for _, row in ipairs(g11.ui.graph_rows) do
     assert_ok(result_cursor ~= row, "cursor not on result graph row")
