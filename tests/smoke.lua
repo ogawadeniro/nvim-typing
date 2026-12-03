@@ -28,6 +28,8 @@ end
 -- 日本語モードで開始
 local game = require("nvim-typing.game").start(cfg, "japanese")
 assert_ok(game ~= nil, "game start")
+local window_height = game.ui.height
+assert_ok(window_height >= 17, "window tall enough: " .. window_height)
 assert_ok(game.state == "menu", "menu state")
 assert_ok(game.selected == 2, "japanese selected")
 assert_ok(
@@ -285,15 +287,37 @@ g10:on_key(" ")
 assert_ok(g10.state == "history", "history screen opened")
 assert_ok(has_line(g10, "  グラフ: [CPM]  打鍵数"), "cpm metric shown")
 assert_ok(g10.graph_selected == 3, "latest record selected: " .. tostring(g10.graph_selected))
+assert_ok(g10.ui.height == window_height, "history window height matches menu")
+assert_ok(#g10.ui.graph_rows == 3, "history graph has 3 rows")
+
+-- 実カーソルがグラフ行に置かれていない
+local cursor_row = vim.api.nvim_win_get_cursor(g10.ui.win)[1] - 1
+for _, row in ipairs(g10.ui.graph_rows) do
+    assert_ok(cursor_row ~= row, "cursor not on graph row")
+end
+assert_ok(has_text(g10, "↑"), "graph has selection arrow")
 
 -- 最新の記録の詳細が出ている
 assert_ok(has_line(g10, "  CPM 22  正解 20  ミス 1  正確率 95.0%  最大コンボ 8"), "latest detail")
 
 -- h / ← で1つ前の記録へ移動し、詳細が切り替わる
+local function arrow_col(g)
+    for i, line in ipairs(vim.api.nvim_buf_get_lines(g.ui.buf, 0, -1, false)) do
+        local s = line:find("↑", 1, true)
+        if s then
+            return i - 1, s - 1
+        end
+    end
+end
+
+local before_row, before_col = arrow_col(g10)
 g10:on_key("h")
 assert_ok(g10.graph_selected == 2, "h moves selection")
 assert_ok(has_line(g10, "  CPM 11  正解 10  ミス 0  正確率 100.0%  最大コンボ 5"), "detail follows selection")
 assert_ok(has_text(g10, "テストA  1回前"), "previous record detail")
+local after_row, after_col = arrow_col(g10)
+assert_ok(after_row == before_row, "arrow stays on same row")
+assert_ok(after_col == before_col - 1, "arrow moves left with selection")
 g10:on_key("<Right>")
 assert_ok(g10.graph_selected == 3, "right arrow moves back")
 
@@ -327,6 +351,12 @@ assert_ok(
     has_line(g11, "  [Tab] 切替  [h/l] 移動  [Space] もう一度  [Esc] メニュー"),
     "result screen has graph controls"
 )
+assert_ok(g11.ui.height == window_height, "result window height matches menu")
+assert_ok(#g11.ui.graph_rows == 3, "result graph has 3 rows")
+local result_cursor = vim.api.nvim_win_get_cursor(g11.ui.win)[1] - 1
+for _, row in ipairs(g11.ui.graph_rows) do
+    assert_ok(result_cursor ~= row, "cursor not on result graph row")
+end
 local latest = g11.graph_selected
 g11:on_key("h")
 assert_ok(g11.graph_selected == latest - 1, "h moves selection on result")

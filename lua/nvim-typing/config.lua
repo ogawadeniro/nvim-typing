@@ -18,9 +18,10 @@ local defaults = {
     -- 履歴の保存先（nil なら stdpath("data")/nvim-typing/history.json）
     history_path = nil,
     -- フローティングウィンドウ
+    -- 高さは全画面で統一。3行グラフを表示するので18行にしてあるよ
     window = {
         width = 72,
-        height = 14,
+        height = 18,
         border = "rounded",
     },
     -- 追加・上書きするお題セット（sets/*.lua と同じ形式）
