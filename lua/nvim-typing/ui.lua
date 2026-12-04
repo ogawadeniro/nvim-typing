@@ -29,9 +29,9 @@ end
 
 -- グラフの縦の行数（1行8段階 × 3行 = 24段階）
 local GRAPH_ROWS = 3
--- 3行グラフ＋詳細＋操作説明が収まる最小の高さ
--- 結果画面がいちばん高くて18行になるよ
-local MIN_HEIGHT = 18
+-- 3行グラフ＋2行の選択行＋詳細＋操作説明が収まる最小の高さ
+-- 結果画面がいちばん高くて19行になるよ
+local MIN_HEIGHT = 19
 -- グラフ画面では実カーソルを先頭の空白行へ退避する（0始まり）
 local CURSOR_PARK_ROW = 0
 
@@ -222,6 +222,9 @@ local METRICS = {
     correct = { label = "打鍵数", field = "correct" },
 }
 
+-- 表示指標の並び順（CPM → 打鍵数）
+local METRIC_ORDER = { "cpm", "correct" }
+
 -- 記録から指標の値だけを取り出す
 local function values_for(records, metric)
     local field = (METRICS[metric] or METRICS.cpm).field
@@ -232,41 +235,54 @@ local function values_for(records, metric)
     return out
 end
 
--- タイプと表示指標の選択行を組み立てる
--- 返り値: 行テキスト, タイプ開始/終了バイト, 指標開始/終了バイト
-local function selector_line(metric, type_label)
-    local type_prefix = "  タイプ: "
-    local type_text = type_prefix .. "[" .. type_label .. "]"
-    local gap = "   "
-    local text, metric_start, metric_end
-    if metric == "correct" then
-        text = type_text .. gap .. " CPM  [打鍵数]"
-        metric_start = #type_text + #gap + #" CPM  "
-        metric_end = metric_start + #"[打鍵数]"
-    else
-        text = type_text .. gap .. "[CPM]  打鍵数"
-        metric_start = #type_text + #gap
-        metric_end = metric_start + #"[CPM]"
+-- 選択可能な項目を1行に全部並べる（選択中だけ角括弧で囲む）
+-- 返り値: 行テキスト, 選択中項目の開始/終了バイト
+local function option_line(prefix, items, selected)
+    local text = prefix
+    local start, end_
+    for i, item in ipairs(items) do
+        if i > 1 then
+            text = text .. "  "
+        end
+        local token = item.label
+        if i == selected then
+            start = #text
+            token = "[" .. token .. "]"
+            end_ = start + #token
+        end
+        text = text .. token
     end
-    return text, #type_prefix, #type_text, metric_start, metric_end
+    return text, start, end_
+end
+
+-- タイプと表示指標の選択行（2行）を組み立てる
+-- 返り値: タイプ行, タイプ開始/終了, 指標行, 指標開始/終了
+local function selector_lines(metric, types, selected_type)
+    local type_text, type_start, type_end = option_line("  タイプ: ", types or {}, selected_type)
+
+    local metric_items = {}
+    local metric_index = 1
+    for i, id in ipairs(METRIC_ORDER) do
+        metric_items[#metric_items + 1] = { id = id, label = METRICS[id].label }
+        if id == metric then
+            metric_index = i
+        end
+    end
+    local metric_text, metric_start, metric_end = option_line("  表示: ", metric_items, metric_index)
+
+    return type_text, type_start, type_end, metric_text, metric_start, metric_end
 end
 
 -- 選択中（または最新）の記録から詳細2行を作る
-local function detail_lines(records, index, context)
+local function detail_lines(records, index)
     local r = records[index]
     if not r then
         return "  記録を選んでね", ""
     end
 
     local when = r.at and os.date("%m/%d %H:%M", r.at) or "--/-- --:--"
-    local ago
-    if index == #records then
-        ago = context == "result" and "今回" or "最新"
-    else
-        ago = string.format("%d回前", #records - index)
-    end
 
-    local line1 = string.format("  %s  %s  %s", when, r.label or r.set_id or "", ago)
+    local line1 = string.format("  %s  %s", when, r.label or r.set_id or "")
     local line2 = string.format(
         "  CPM %d  正解 %d  ミス %d  正確率 %.1f%%  最大コンボ %d",
         r.cpm or 0,
@@ -280,19 +296,25 @@ end
 
 -- グラフ・統計・詳細を lines に追加する
 -- 返り値: セレクタ・グラフ・矢印の描画情報
-local function append_graph(lines, records, metric, selected, context, opts)
+local function append_graph(lines, records, metric, selected, opts)
     opts = opts or {}
-    local type_label = opts.type_label or "すべて"
-    local sel_text, type_start, type_end, metric_start, metric_end = selector_line(metric, type_label)
-    local selector_row = #lines
-    lines[#lines + 1] = sel_text
+    local type_text, type_start, type_end, metric_text, metric_start, metric_end =
+        selector_lines(metric, opts.types or {}, opts.type_index or 1)
+
+    local type_row = #lines
+    lines[#lines + 1] = type_text
+    local metric_row = #lines
+    lines[#lines + 1] = metric_text
 
     local info = {
-        selector_row = selector_row,
+        type_row = type_row,
         type_start = type_start,
         type_end = type_end,
+        metric_row = metric_row,
         metric_start = metric_start,
         metric_end = metric_end,
+        -- 既存のテスト用に、最後の選択行を selector_row として公開する
+        selector_row = metric_row,
         graph_rows = {},
         graph_marks = {},
     }
@@ -335,7 +357,7 @@ local function append_graph(lines, records, metric, selected, context, opts)
     local stats = Graph.stats(values)
     lines[#lines + 1] = string.format("  最新 %d   最高 %d   平均 %.0f", stats.latest, stats.max, stats.avg)
 
-    local d1, d2 = detail_lines(records, index, context)
+    local d1, d2 = detail_lines(records, index)
     lines[#lines + 1] = ""
     lines[#lines + 1] = d1
     lines[#lines + 1] = d2
@@ -535,13 +557,14 @@ end
 
 -- グラフ画面の色付け（フォーカス中の項目を強調する）
 function M:_apply_graph_focus(info, focus)
-    self:_line_hl(info.selector_row, "NvimTypingHeader")
+    self:_line_hl(info.type_row, "NvimTypingHeader")
+    self:_line_hl(info.metric_row, "NvimTypingHeader")
 
     -- フォーカス中のタイプ／指標だけを選択色で強調する
     if focus == "type" then
-        self:_mark(info.selector_row, info.type_start, info.type_end, "NvimTypingSelected")
+        self:_mark(info.type_row, info.type_start, info.type_end, "NvimTypingSelected")
     elseif focus == "metric" then
-        self:_mark(info.selector_row, info.metric_start, info.metric_end, "NvimTypingSelected")
+        self:_mark(info.metric_row, info.metric_start, info.metric_end, "NvimTypingSelected")
     end
 
     -- グラフ本体の色と、選択中の列・矢印を強調する
@@ -558,6 +581,7 @@ function M:_apply_graph_focus(info, focus)
     end
 
     self.graph_rows = info.graph_rows
+    self.graph_type_row = info.type_row
     self.graph_selector_row = info.selector_row
 end
 
@@ -571,9 +595,10 @@ function M:render_history(records, metric, selected, opts)
     }
 
     local graph_opts = {
-        type_label = opts.type_label or "すべて",
+        types = opts.types or {},
+        type_index = opts.type_index or 1,
     }
-    local info = append_graph(lines, records, metric, selected, opts.context or "history", graph_opts)
+    local info = append_graph(lines, records, metric, selected, graph_opts)
 
     -- ヘルプはウィンドウの最下行に置く
     local help_row = append_help(lines, self.height, "  [Tab] フォーカス  [h/l] 変更  [Esc] メニュー")
@@ -603,9 +628,10 @@ function M:render_result(stats, records, metric, selected, opts)
     }
 
     local graph_opts = {
-        type_label = opts.type_label or "すべて",
+        types = opts.types or {},
+        type_index = opts.type_index or 1,
     }
-    local info = append_graph(lines, records or {}, metric, selected, opts.context or "result", graph_opts)
+    local info = append_graph(lines, records or {}, metric, selected, graph_opts)
 
     -- ヘルプはウィンドウの最下行に置く
     local help_row =

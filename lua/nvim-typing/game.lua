@@ -163,16 +163,6 @@ local function type_index(types, type_id)
     return 1
 end
 
--- タイプIDに対応する表示名を返す
-local function type_label(types, type_id)
-    for _, t in ipairs(types) do
-        if t.id == type_id then
-            return t.label
-        end
-    end
-    return "すべて"
-end
-
 -- 外部API: 設定と初期タイプを受け取ってゲームを始める
 function M.start(cfg, initial_type)
     math.randomseed(os.time())
@@ -351,14 +341,15 @@ function M:graph_view(records)
     local types = graph_types(self.sets, records)
     local idx = type_index(types, self.graph_type)
     self.graph_type = types[idx].id
-    return types, filter_records(records, self.graph_type)
+    return types, filter_records(records, self.graph_type), idx
 end
 
 function M:render_history()
     if self.ui then
-        local types, records = self:graph_view(self.history or {})
+        local types, records, tindex = self:graph_view(self.history or {})
         self.ui:render_history(records, self.history_metric, self.graph_selected, {
-            type_label = type_label(types, self.graph_type),
+            types = types,
+            type_index = tindex,
             focus = self.graph_focus,
             context = "history",
         })
@@ -591,12 +582,13 @@ end
 
 function M:render_result()
     if self.ui then
-        local types, records = self:graph_view(self.result_history or {})
+        local types, records, tindex = self:graph_view(self.result_history or {})
         -- 「今回」表示は、遊んだタイプ（またはすべて）を見ているときだけにする
         local played = self.set and self.set.id or "all"
         local context = (self.graph_type == "all" or self.graph_type == played) and "result" or "history"
         self.ui:render_result(self.stats, records, self.history_metric, self.graph_selected, {
-            type_label = type_label(types, self.graph_type),
+            types = types,
+            type_index = tindex,
             focus = self.graph_focus,
             context = context,
         })
